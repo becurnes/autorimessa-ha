@@ -109,8 +109,8 @@ function activity(kind,prior){
     entry.notes=f.get('notes');
     if(kind===kinds[6])entry.checks=Array.from($('fields').querySelectorAll('[data-check]'),el=>({id:el.dataset.check,name:el.dataset.name,done:el.checked})).concat(String(f.get('newChecks')).split('\n').map(s=>s.trim()).filter(Boolean).map(name=>({id:uid(),name,done:false})));
     if(f.has('refund')){
-      entry.rendico={person:f.get('person').trim(),paid:f.get('refund')==='Sì',day:f.get('date').slice(0,10)};
-      if(!entry.rendico.person||!entry.cents)throw Error('Indica la persona e un importo positivo per rendiCo.');
+      entry.rendico={paid:f.get('refund')==='Sì',day:f.get('date').slice(0,10)};
+      if(!entry.cents)throw Error('Indica un importo positivo per rendiCo.');
       fuelRef={car:target.id,event:entry.id};
     }
     if(!prior)target.events.push(entry);
@@ -120,12 +120,11 @@ function activity(kind,prior){
   field('title','Descrizione','text',draft.title,{required:![kinds[0],kinds[5]].includes(kind),maxLength:200});
   if(kinds.slice(0,4).includes(kind)){
     field('amount','Importo (€)','number',prior?draft.cents/100:'',{min:0,max:99999999,step:0.01,required:true});
-    field('payment','Pagamento','text',draft.payment);
+    field('payment','Metodo di pagamento (carta, contanti…)','text',draft.payment);
   }
   if(kind===kinds[0]){
     if(setupError)$('fields').append(node('p',setupError+' Il pieno resterà in attesa di invio.'));
     field('refund','Hai già ricevuto il rimborso completo in anticipo?','select',draft.rendico?(draft.rendico.paid?'Sì':'No'):'',{choices:['','Sì','No'],required:true});
-    field('person','Chi ti rimborsa? (nome in rendiCo)','text',draft.rendico?.person,{required:true,maxLength:60});
     const fuel=field('fuel','Carburante','select',draft.fuel,{choices:[...new Set([draft.fuel,'Benzina','Diesel','GPL','Metano','Elettricità','Altro'])]});
     const qty=field('quantity','Quantità','number',draft.quantity,{min:0.001,max:99999,step:0.001,required:true});
     const unit=()=>qty.parentNode.firstChild.textContent='Quantità ('+(fuel.value==='Elettricità'?'kWh':fuel.value==='Metano'?'kg':'L')+')';fuel.onchange=unit;unit();

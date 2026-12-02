@@ -18,13 +18,12 @@ def enqueue(db, owner, user, garage, ref, revision):
     event = next(e for e in vehicle['events'] if e['id']==ref['event'])
     info = event['rendico']
     if (event['kind']!='Rifornimento' or not 0<event['cents']<=99999999
-            or type(info['paid']) is not bool or not isinstance(info['person'],str)
-            or not 0<len(info['person'].strip())<=60):
+            or type(info['paid']) is not bool):
         raise ValueError('Dati rimborso non validi.')
     day = date.fromisoformat(info['day']).isoformat()
     key = hashlib.sha256(json.dumps([owner,vehicle['id'].lower(),event['id'].lower()]).encode()).hexdigest()
     body = dict(event=key, revision=revision, user=user, day=day, cents=event['cents'],
-                person=info['person'].strip(), paid=info['paid'],
+                paid=info['paid'],
                 description=' · '.join(filter(None,[vehicle['name'][:80],event['station'][:80]])) or 'Carburante')
     db.execute("INSERT OR REPLACE INTO fuel_queue VALUES(?,?,?,?)",
                (owner,key,revision,json.dumps(body,ensure_ascii=False)))
