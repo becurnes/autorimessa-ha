@@ -77,7 +77,7 @@ def application(env, start):
                 try:
                     fuel_sync.enqueue(conn,uid,env.get('HTTP_X_REMOTE_USER_NAME',''),req['backup']['garage'],ref,current+1)
                 except (TypeError,KeyError,ValueError,StopIteration):
-                    return reply('400 Bad Request',{'error':'Controlla importo, persona e data del rifornimento.'})
+                    return reply('400 Bad Request',{'error':'Controlla importo, data e risposta sul rimborso.'})
             conn.execute('INSERT OR REPLACE INTO garages VALUES(?,?,?)',(uid,current+1,payload))
         error=fuel_sync.flush(conn,uid) if integrated else setup_error
         return reply('200 OK',{'revision':current+1,'syncError':error,'pending':fuel_sync.pending(conn,uid)})
