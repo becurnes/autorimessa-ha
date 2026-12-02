@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import fuel_sync
 from pathlib import Path
 from validate import PREFS, validate
 
@@ -30,6 +31,15 @@ def application(env, start):
     if path in ASSETS and method=='GET':
         name,mime=ASSETS[path]
         return reply('200 OK',(ROOT/name).read_bytes(),mime)
+    integrated=len(fuel_sync.KEY)>=32
+    if path=='/api/fuel-sync' and method=='POST' and integrated and env.get('HTTP_X_AUTORIMESSA')=='1':
+        db=sqlite3.connect(DB,timeout=10)
+        try:
+            fuel_sync.initialize(db)
+            error=fuel_sync.flush(db,uid)
+            return reply('200 OK',{'syncError':error,'pending':fuel_sync.pending(db,uid)})
+        finally:
+            db.close()
     if path!='/api/garage': return reply('404 Not Found',{})
     if method not in ('GET','PUT'): return reply('405 Method Not Allowed',{})
     if method=='PUT':
@@ -47,6 +57,7 @@ def application(env, start):
             return reply('400 Bad Request',{'error':'Formato del garage non valido.'})
     conn=sqlite3.connect(DB,timeout=10)
     try:
+        fuel_sync.initialize(conn)
         with conn:
             conn.execute('CREATE TABLE IF NOT EXISTS garages(owner TEXT PRIMARY KEY, rev INTEGER NOT NULL, payload TEXT NOT NULL)')
             if method=='PUT':
@@ -54,10 +65,19 @@ def application(env, start):
             row=conn.execute('SELECT rev,payload FROM garages WHERE owner=?',(uid,)).fetchone()
             current=row[0] if row else 0
             if method=='GET':
-                return reply('200 OK',{'revision':current,'backup':json.loads(row[1]) if row else empty()})
+                return reply('200 OK',{'integrated':integrated,'pending':fuel_sync.pending(conn,uid),'revision':current,'backup':json.loads(row[1]) if row else empty()})
             if current!=rev:
                 return reply('409 Conflict',{'error':'Il garage è cambiato su un altro dispositivo. Ricarica prima di riprovare.'})
+            ref=req.get('fuel')
+            if ref:
+                if not integrated:
+                    return reply('409 Conflict',{'error':'La configurazione rendiCo è cambiata. Riapri il garage.'})
+                try:
+                    fuel_sync.enqueue(conn,uid,env.get('HTTP_X_REMOTE_USER_NAME',''),req['backup']['garage'],ref,current+1)
+                except (TypeError,KeyError,ValueError,StopIteration):
+                    return reply('400 Bad Request',{'error':'Controlla importo, persona e data del rifornimento.'})
             conn.execute('INSERT OR REPLACE INTO garages VALUES(?,?,?)',(uid,current+1,payload))
-        return reply('200 OK',{'revision':current+1})
+        error=fuel_sync.flush(conn,uid) if integrated else ''
+        return reply('200 OK',{'revision':current+1,'syncError':error,'pending':fuel_sync.pending(conn,uid)})
     finally:
         conn.close()

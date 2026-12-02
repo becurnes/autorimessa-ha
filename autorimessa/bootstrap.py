@@ -21,7 +21,8 @@ def prepare():
             raw = settings.read(65537)
         if len(raw) > 65536:
             raise ValueError('Configurazione troppo grande')
-        user = json.loads(raw).get('utente_autorizzato') or ''
+        options = json.loads(raw)
+        user = options.get('utente_autorizzato') or ''
         if not isinstance(user, str):
             raise ValueError('Nome utente non valido')
         for suffix in ('','-shm','-wal','-journal'):
@@ -44,13 +45,14 @@ def prepare():
     os.setgroups([])
     os.setgid(UID)
     os.setuid(UID)
-    return user
+    return user, options.get("chiave_rendico") or ""
 
 if __name__ == '__main__':
-    allowed_user = prepare()
+    allowed_user, fuel_key = prepare()
     sys.path.insert(0,'/app')
     import server
     from waitress import serve
+    server.fuel_sync.KEY = fuel_key
     server.ALLOWED_USER = allowed_user
     serve(server.application, host='0.0.0.0', port=8099, threads=4,
           connection_limit=48, channel_timeout=20, cleanup_interval=5,

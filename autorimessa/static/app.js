@@ -12,6 +12,7 @@ const uid = () => {
   const h=Array.from(b,v=>v.toString(16).padStart(2,'0')).join('');
   return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join('-');
 };
+let integrated=false, fuelRef=null;
 let backup, revision, selected, tab='journal', onSave, busy=false, pendingRefresh=null, readingImport=false, search='';
 const car = (data=backup) => data.garage.cars.find(c=>c.id===selected);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
@@ -32,14 +33,27 @@ async function loadGarage(){
     const data=await request();
     if(busy||$('modal').open)return;
     const changed=revision!==data.revision;
+    integrated=data.integrated;
     backup=data.backup;revision=data.revision;
     if(!car())selected=backup.garage.selected||backup.garage.cars[0]?.id;
     if(changed)render();
-    status('');
+    syncStatus(data);
   }catch(e){status(e.message+' Controlla la connessione.')}
+}
+function syncStatus(data, fallback=''){
+  status(data.pending ? 'Garage salvato. Invii a rendiCo in attesa: '+data.pending+'. '+(data.syncError||'') : fallback);
+  if(data.pending && integrated)$('status').append(button('Riprova invio',async e=>{
+    e.currentTarget.disabled=true;
+    try{
+      const response=await fetch('api/fuel-sync',{method:'POST',headers:{'X-Autorimessa':'1'}});
+      if(!response.ok)throw Error();
+      syncStatus(await response.json(),'Invio a rendiCo completato.');
+    }catch{syncStatus({pending:data.pending,syncError:'Connessione non disponibile.'})}
+  }));
 }
 function dialog(title,save,submit='Salva',importDialog=false){
   if(!backup||busy||((pendingRefresh||readingImport)&&!importDialog))return false;
+  fuelRef=null;
   $('fields').replaceChildren();$('formError').textContent='';$('modalTitle').textContent=title;
   $('submit').hidden=!save;$('submit').textContent=submit;onSave=save;
   $('modal').showModal();return true;
@@ -62,10 +76,10 @@ $('form').onsubmit=async e=>{
   busy=true;$('submit').disabled=true;$('close').disabled=true;
   try{
     const result=onSave(candidate,form)||candidate;
-    const response=await request({method:'PUT',headers:{'Content-Type':'application/json','X-Autorimessa':'1'},body:JSON.stringify({revision,backup:result})});
+    const response=await request({method:'PUT',headers:{'Content-Type':'application/json','X-Autorimessa':'1'},body:JSON.stringify({revision,backup:result,fuel:fuelRef})});
     const added=result.garage.cars.find(c=>!backup.garage.cars.some(old=>old.id===c.id));
     revision=response.revision;backup=result;if(added)selected=added.id;else if(!car())selected=result.garage.selected||result.garage.cars[0]?.id;
-    $('modal').close();render();status('Salvataggio completato.');
+    $('modal').close();render();syncStatus(response,fuelRef?'Rifornimento registrato anche in rendiCo.':'Salvataggio completato.');
   }catch(err){$('formError').textContent=err.message+' Se necessario, chiudi e aggiorna la pagina prima di riprovare.'}
   finally{busy=false;$('submit').disabled=false;$('close').disabled=false}
 };
@@ -93,6 +107,11 @@ function activity(kind,prior){
     if(f.has('payment'))entry.payment=f.get('payment');if(f.has('destination'))entry.destination=f.get('destination');
     entry.notes=f.get('notes');
     if(kind===kinds[6])entry.checks=Array.from($('fields').querySelectorAll('[data-check]'),el=>({id:el.dataset.check,name:el.dataset.name,done:el.checked})).concat(String(f.get('newChecks')).split('\n').map(s=>s.trim()).filter(Boolean).map(name=>({id:uid(),name,done:false})));
+    if(f.has('refund')){
+      entry.rendico={person:f.get('person').trim(),paid:f.get('refund')==='Sì',day:f.get('date').slice(0,10)};
+      if(!entry.rendico.person||!entry.cents)throw Error('Indica la persona e un importo positivo per rendiCo.');
+      fuelRef={car:target.id,event:entry.id};
+    }
     if(!prior)target.events.push(entry);
   }))return;
   field('date','Data e ora','datetime-local',localDate(instant(draft.date)),{required:true});
@@ -103,6 +122,10 @@ function activity(kind,prior){
     field('payment','Pagamento','text',draft.payment);
   }
   if(kind===kinds[0]){
+    if(integrated){
+      field('refund','Hai già ricevuto il rimborso completo in anticipo?','select',draft.rendico?(draft.rendico.paid?'Sì':'No'):'',{choices:['','Sì','No'],required:true});
+      field('person','Chi ti rimborsa? (nome in rendiCo)','text',draft.rendico?.person,{required:true,maxLength:60});
+    }
     const fuel=field('fuel','Carburante','select',draft.fuel,{choices:[...new Set([draft.fuel,'Benzina','Diesel','GPL','Metano','Elettricità','Altro'])]});
     const qty=field('quantity','Quantità','number',draft.quantity,{min:0.001,max:99999,step:0.001,required:true});
     const unit=()=>qty.parentNode.firstChild.textContent='Quantità ('+(fuel.value==='Elettricità'?'kWh':fuel.value==='Metano'?'kg':'L')+')';fuel.onchange=unit;unit();
