@@ -12,7 +12,7 @@ const uid = () => {
   const h=Array.from(b,v=>v.toString(16).padStart(2,'0')).join('');
   return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join('-');
 };
-let integrated=false, fuelRef=null;
+let setupError='', integrated=false, fuelRef=null;
 let backup, revision, selected, tab='journal', onSave, busy=false, pendingRefresh=null, readingImport=false, search='';
 const car = (data=backup) => data.garage.cars.find(c=>c.id===selected);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
@@ -34,6 +34,7 @@ async function loadGarage(){
     if(busy||$('modal').open)return;
     const changed=revision!==data.revision;
     integrated=data.integrated;
+    setupError=data.setupError||'';
     backup=data.backup;revision=data.revision;
     if(!car())selected=backup.garage.selected||backup.garage.cars[0]?.id;
     if(changed)render();
@@ -41,7 +42,7 @@ async function loadGarage(){
   }catch(e){status(e.message+' Controlla la connessione.')}
 }
 function syncStatus(data, fallback=''){
-  status(data.pending ? 'Garage salvato. Invii a rendiCo in attesa: '+data.pending+'. '+(data.syncError||'') : fallback);
+  status(data.pending ? 'Garage salvato. Invii a rendiCo in attesa: '+data.pending+'. '+(data.syncError||setupError) : fallback);
   if(data.pending && integrated)$('status').append(button('Riprova invio',async e=>{
     e.currentTarget.disabled=true;
     try{
@@ -122,10 +123,9 @@ function activity(kind,prior){
     field('payment','Pagamento','text',draft.payment);
   }
   if(kind===kinds[0]){
-    if(integrated){
-      field('refund','Hai già ricevuto il rimborso completo in anticipo?','select',draft.rendico?(draft.rendico.paid?'Sì':'No'):'',{choices:['','Sì','No'],required:true});
-      field('person','Chi ti rimborsa? (nome in rendiCo)','text',draft.rendico?.person,{required:true,maxLength:60});
-    }
+    if(setupError)$('fields').append(node('p',setupError+' Il pieno resterà in attesa di invio.'));
+    field('refund','Hai già ricevuto il rimborso completo in anticipo?','select',draft.rendico?(draft.rendico.paid?'Sì':'No'):'',{choices:['','Sì','No'],required:true});
+    field('person','Chi ti rimborsa? (nome in rendiCo)','text',draft.rendico?.person,{required:true,maxLength:60});
     const fuel=field('fuel','Carburante','select',draft.fuel,{choices:[...new Set([draft.fuel,'Benzina','Diesel','GPL','Metano','Elettricità','Altro'])]});
     const qty=field('quantity','Quantità','number',draft.quantity,{min:0.001,max:99999,step:0.001,required:true});
     const unit=()=>qty.parentNode.firstChild.textContent='Quantità ('+(fuel.value==='Elettricità'?'kWh':fuel.value==='Metano'?'kg':'L')+')';fuel.onchange=unit;unit();

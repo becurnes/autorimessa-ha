@@ -32,6 +32,10 @@ def application(env, start):
         name,mime=ASSETS[path]
         return reply('200 OK',(ROOT/name).read_bytes(),mime)
     integrated=len(fuel_sync.KEY)>=32
+    setup_error = ''
+    if not integrated:
+        reason = 'manca' if not fuel_sync.KEY else 'è troppo corta'
+        setup_error = f'La chiave rendiCo letta da Autorimessa {reason}. Imposta la stessa chiave di almeno 32 caratteri nelle due app, salva e riavviale.'
     if path=='/api/fuel-sync' and method=='POST' and integrated and env.get('HTTP_X_AUTORIMESSA')=='1':
         db=sqlite3.connect(DB,timeout=10)
         try:
@@ -65,19 +69,17 @@ def application(env, start):
             row=conn.execute('SELECT rev,payload FROM garages WHERE owner=?',(uid,)).fetchone()
             current=row[0] if row else 0
             if method=='GET':
-                return reply('200 OK',{'integrated':integrated,'pending':fuel_sync.pending(conn,uid),'revision':current,'backup':json.loads(row[1]) if row else empty()})
+                return reply('200 OK',{'integrated':integrated,'setupError':setup_error,'pending':fuel_sync.pending(conn,uid),'revision':current,'backup':json.loads(row[1]) if row else empty()})
             if current!=rev:
                 return reply('409 Conflict',{'error':'Il garage è cambiato su un altro dispositivo. Ricarica prima di riprovare.'})
             ref=req.get('fuel')
             if ref:
-                if not integrated:
-                    return reply('409 Conflict',{'error':'La configurazione rendiCo è cambiata. Riapri il garage.'})
                 try:
                     fuel_sync.enqueue(conn,uid,env.get('HTTP_X_REMOTE_USER_NAME',''),req['backup']['garage'],ref,current+1)
                 except (TypeError,KeyError,ValueError,StopIteration):
                     return reply('400 Bad Request',{'error':'Controlla importo, persona e data del rifornimento.'})
             conn.execute('INSERT OR REPLACE INTO garages VALUES(?,?,?)',(uid,current+1,payload))
-        error=fuel_sync.flush(conn,uid) if integrated else ''
+        error=fuel_sync.flush(conn,uid) if integrated else setup_error
         return reply('200 OK',{'revision':current+1,'syncError':error,'pending':fuel_sync.pending(conn,uid)})
     finally:
         conn.close()
