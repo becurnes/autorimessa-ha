@@ -1,0 +1,12 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Autorimessa · Garage</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head><body>
+<header><div class="brand"><b aria-hidden="true">A</b> Autorimessa</div><button id="backup">Dati e backup</button></header>
+<main><div id="status" role="status">Apertura del garage…</div>
+<section id="empty" hidden><h1>Il tuo garage</h1><p>Importa lo storico della tua auto o aggiungi il primo veicolo.</p><button id="firstImport" class="primary">Importa storico</button> <button id="firstCar">Aggiungi veicolo</button></section>
+<div id="workspace" hidden><div class="toolbar"><label>Veicolo <select id="cars"></select></label><button id="newCar">Aggiungi veicolo</button></div>
+<section class="hero"><div><p class="eyebrow">Garage personale</p><h1 id="carName"></h1><p id="carDetail"></p></div><div><span>Contachilometri</span><strong id="odometer"></strong></div></section>
+<div class="actions"><button class="primary" id="fuel">＋ Registra rifornimento</button><button id="activity">Altra attività</button><button id="newDue">Nuova scadenza</button></div>
+<section class="metrics" aria-label="Riepilogo veicolo"><article><span>Uscite totali</span><strong id="spending"></strong></article><article><span>Entrate totali</span><strong id="income"></strong></article><article><span>Scadenze aperte</span><strong id="dueCount"></strong></article></section>
+<nav aria-label="Sezioni del garage"><button id="journalTab">Diario</button><button id="dueTab">Scadenze</button><button id="analysisTab">Analisi</button></nav>
+<section id="content"></section></div></main>
+<dialog id="modal"><form id="form"><h2 id="modalTitle"></h2><div id="fields"></div><p id="formError" role="alert"></p><footer><button type="button" id="close">Chiudi</button><button type="submit" class="primary" id="submit">Salva</button></footer></form></dialog>
+<input type="file" id="file" accept=".json,application/json" hidden></body></html>
