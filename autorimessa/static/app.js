@@ -12,7 +12,7 @@ const uid = () => {
   const h=Array.from(b,v=>v.toString(16).padStart(2,'0')).join('');
   return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join('-');
 };
-let backup, revision, selected, tab='journal', onSave, busy=false, loading=false, search='';
+let backup, revision, selected, tab='journal', onSave, busy=false, pendingRefresh=null, readingImport=false, search='';
 const car = (data=backup) => data.garage.cars.find(c=>c.id===selected);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 function button(label,fn){const b=node('button',label);b.type='button';b.onclick=fn;return b}
@@ -23,9 +23,11 @@ async function request(options){
   if(!res.ok)throw Error(json.error||'Accesso non disponibile. Riapri il garage da Home Assistant.');
   return json;
 }
-async function refresh(){
-  if(loading||busy||$('modal').open)return;
-  loading=true;
+function refresh(){
+  if(pendingRefresh||busy||readingImport||$('modal').open)return;
+  pendingRefresh=loadGarage().finally(()=>{pendingRefresh=null});
+}
+async function loadGarage(){
   try{
     const data=await request();
     if(busy||$('modal').open)return;
@@ -34,10 +36,10 @@ async function refresh(){
     if(!car())selected=backup.garage.selected||backup.garage.cars[0]?.id;
     if(changed)render();
     status('');
-  }catch(e){status(e.message+' Controlla la connessione.')}finally{loading=false}
+  }catch(e){status(e.message+' Controlla la connessione.')}
 }
-function dialog(title,save,submit='Salva'){
-  if(!backup||loading||busy)return false;
+function dialog(title,save,submit='Salva',importDialog=false){
+  if(!backup||busy||((pendingRefresh||readingImport)&&!importDialog))return false;
   $('fields').replaceChildren();$('formError').textContent='';$('modalTitle').textContent=title;
   $('submit').hidden=!save;$('submit').textContent=submit;onSave=save;
   $('modal').showModal();return true;
@@ -190,15 +192,45 @@ $('backup').onclick=()=>{if(dialog('Dati e backup',null)){
   $('fields').append(node('p','Il backup JSON comprende tutti i veicoli e gli eventuali allegati. Conservalo in un luogo privato.'),button('Esporta backup JSON',download),button('Importa backup JSON',()=>{$('modal').close();$('file').click()}))}};
 $('firstImport').onclick=()=>$('file').click();
 $('file').onchange=async e=>{
-  const file=e.target.files[0];e.target.value='';if(!file)return;
+  const file=e.target.files[0];
+  e.target.value='';
+  if(!file||readingImport)return;
+
+  readingImport=true;
+  $('firstImport').disabled=true;
   try{
+    status('Lettura del file…');
     if(file.size>16*1024*1024)throw Error('Il file supera il limite di 16 MiB.');
-    const incoming=JSON.parse(await file.text());
-    if(incoming.version!==1||!Array.isArray(incoming.garage?.cars)||!incoming.garage.cars.length)throw Error('Seleziona un backup Autorimessa con almeno un veicolo.');
-    if(backup.garage.cars.length){download()}
-    if(!dialog('Conferma importazione',()=>incoming,'Importa garage'))return;
-    $('fields').append(node('p',incoming.garage.cars.length+' veicoli nel file '+file.name+'. '+(backup.garage.cars.length?'Il garage attuale verrà sostituito. Prima di confermare verifica di aver salvato il backup appena esportato.':'Lo storico sarà associato al tuo utente Home Assistant.')));
-  }catch(err){status(err.message)}
+    const contents=await file.text();
+    let incoming;
+    try{incoming=JSON.parse(contents.replace(/^\uFEFF/,''))}catch{
+      throw Error('Il file non è un JSON valido. Seleziona Storico-Yaris.json dopo aver estratto lo ZIP.');
+    }
+    const cars=incoming?.garage?.cars;
+    if(incoming?.version!==1||!Array.isArray(cars)||!cars.length){
+      throw Error('Seleziona un backup Autorimessa con almeno un veicolo.');
+    }
+
+    // Returning from the iOS file picker can trigger a garage refresh.
+    // Wait for that refresh before showing the import confirmation.
+    await pendingRefresh;
+    if(!dialog('Conferma importazione',()=>incoming,'Importa garage',true)){
+      throw Error('Il garage non è disponibile. Riapri Autorimessa e riprova.');
+    }
+    status('');
+    const replacing=backup.garage.cars.length>0;
+    const label=cars.length===1?'1 veicolo':cars.length+' veicoli';
+    $('fields').append(node('p',label+' nel file '+file.name+'.'));
+    if(replacing){
+      $('fields').append(node('p','L’importazione sostituirà il garage attuale.'),button('Scarica il backup del garage attuale',download));
+    }
+  }catch(err){
+    await pendingRefresh;
+    status(err.message);
+  }finally{
+    readingImport=false;
+    $('firstImport').disabled=false;
+  }
 };
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});window.addEventListener('focus',refresh);
 refresh();
