@@ -1,5 +1,5 @@
 name: Autorimessa
-version: "1.4.0"
+version: "1.4.1"
 slug: autorimessa
 description: Garage personale, diario veicoli e scadenze
 arch: [aarch64, amd64, armv7]

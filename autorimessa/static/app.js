@@ -124,6 +124,7 @@ function activity(kind,prior){
     if(f.has('amount'))entry.cents=Math.round(Number(f.get('amount'))*100);
     if(isFuel){
       entry.quantity=Number(f.get('quantity'));entry.fuel=f.get('fuel');entry.full=f.has('full');entry.station=f.get('station');
+      if(f.get('unitPrice'))entry.unitPrice=Number(f.get('unitPrice'));else delete entry.unitPrice;
       const address=f.get('stationAddress').trim();
       if(address)entry.stationAddress=address;else delete entry.stationAddress;
     }
@@ -145,7 +146,7 @@ function activity(kind,prior){
   field('date','Data e ora','datetime-local',originalDate,{required:true});
   field('km','Contachilometri (km)','number',draft.km,{min:0,max:9999999});
   field('title','Descrizione','text',draft.title,{required:![fuelKind,readingKind].includes(kind),maxLength:200});
-  if(hasReceipt){
+  if(hasReceipt&&!isFuel){
     field('amount','Importo (€)','number',prior?draft.cents/100:'',{min:0,max:99999999,step:0.01,required:true});
     field('payment','Metodo di pagamento (carta, contanti…)','text',draft.payment);
   }
@@ -155,8 +156,8 @@ function activity(kind,prior){
     refund.options[0].textContent=prior&&!draft.rendico?'Nessun invio a rendiCo':'Seleziona';
     refund.options[0].disabled=!prior||!!draft.rendico;
     const fuel=field('fuel','Carburante','select',draft.fuel,{choices:[...new Set([draft.fuel,'Benzina','Diesel','GPL','Metano','Elettricità','Altro'])]});
-    const qty=field('quantity','Quantità','number',draft.quantity,{min:0.001,max:99999,step:0.001,required:true});
-    const unit=()=>qty.parentNode.firstChild.textContent='Quantità ('+fuelUnit(fuel.value)+')';fuel.onchange=unit;unit();
+    fuelAmounts(draft,prior,fuel);
+    field('payment','Metodo di pagamento (carta, contanti…)','text',draft.payment);
     field('full','Pieno completo','checkbox',draft.full);
     const station=field('station','Distributore','text',draft.station,{maxLength:200});
     stationAddress(station,draft.stationAddress);
@@ -177,6 +178,48 @@ function activity(kind,prior){
     });
     remove.className='delete-entry';
     $('fields').append(remove);
+  }
+}
+function fuelAmounts(draft,prior,fuel){
+  const quantity=field('quantity','Quantità','number',draft.quantity,{min:0.001,max:99999,step:0.001,required:true});
+  const amount=field('amount','Importo (€)','number',prior?draft.cents/100:'',{min:0,max:99999999,step:0.01,required:true});
+  const price=field('unitPrice','Costo unitario','number',draft.unitPrice,{min:0,step:0.001});
+  function updateUnits(){
+    const unit=fuelUnit(fuel.value);
+    quantity.parentNode.firstChild.textContent=unit==='L'?'Litri (L)':'Quantità ('+unit+')';
+    price.parentNode.firstChild.textContent='Costo (€/'+unit+')';
+  }
+  fuel.onchange=updateUnits;
+  updateUnits();
+  $('fields').append(node('small','Inserisci due valori. Il terzo si calcola usando gli ultimi due che hai modificato.'));
+
+  const inputs=[quantity,amount,price];
+  const value=input=>input.value===''?NaN:Number(input.value);
+  let sources=[amount,quantity].filter(input=>Number.isFinite(value(input)));
+  let calculated=null;
+  function calculate(){
+    if(sources.length!==2)return;
+    calculated=inputs.find(input=>!sources.includes(input));
+    const q=value(quantity), a=value(amount), p=value(price);
+    const result=calculated===amount?q*p:calculated===quantity?a/p:a/q;
+    const digits=calculated===amount?2:3;
+    const scale=10**digits;
+    const rounded=Math.round((result+Number.EPSILON*Math.max(1,result))*scale)/scale;
+    calculated.value=Number.isFinite(rounded)&&rounded>=0?rounded.toFixed(digits):'';
+  }
+  if(price.value==='')calculate();
+  else if(prior)calculated=price;
+  for(const input of inputs){
+    input.addEventListener('input',()=>{
+      if(!Number.isFinite(value(input))){
+        sources=sources.filter(source=>source!==input);
+        if(calculated&&calculated!==input)calculated.value='';
+        calculated=null;
+        return;
+      }
+      sources=[...sources.filter(source=>source!==input),input].slice(-2);
+      calculate();
+    });
   }
 }
 function deleteEntry(entry){
