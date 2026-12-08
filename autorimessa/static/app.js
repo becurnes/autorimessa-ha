@@ -19,7 +19,7 @@ const uid = () => {
   const h=Array.from(b,v=>v.toString(16).padStart(2,'0')).join('');
   return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join('-');
 };
-let setupError='', integrated=false, fuelRef=null;
+let setupError='', integrated=false, fuelRef=null, fuelDelete=null;
 let backup, revision, selected, tab='journal', onSave, busy=false, pendingRefresh=null, readingImport=false, search='';
 const car = (data=backup) => data.garage.cars.find(c=>c.id===selected);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
@@ -59,11 +59,12 @@ function syncStatus(data, fallback=''){
     }catch{syncStatus({pending:data.pending,syncError:'Connessione non disponibile.'})}
   }));
 }
-function dialog(title,save,submit='Salva',importDialog=false){
+function dialog(title,save,submit='Salva',importDialog=false,success='Salvataggio completato.'){
   if(!backup||busy||((pendingRefresh||readingImport)&&!importDialog))return false;
   fuelRef=null;
   $('fields').replaceChildren();$('formError').textContent='';$('modalTitle').textContent=title;
-  $('submit').hidden=!save;$('submit').textContent=submit;onSave=save;
+  $('submit').hidden=!save;$('submit').textContent=submit;
+  onSave=save&&{save,success};
   $('modal').showModal();return true;
 }
 function field(name,title,type,value='',opts={}){
@@ -84,11 +85,15 @@ $('form').onsubmit=async e=>{
   busy=true;$('submit').disabled=true;$('close').disabled=true;
   try{
     fuelRef=null;
-    const result=await onSave(candidate,form)||candidate;
-    const response=await request({method:'PUT',headers:{'Content-Type':'application/json','X-Autorimessa':'1'},body:JSON.stringify({revision,backup:result,fuel:fuelRef})});
+    fuelDelete=null;
+    const result=await onSave.save(candidate,form)||candidate;
+    const response=await request({method:'PUT',headers:{'Content-Type':'application/json','X-Autorimessa':'1'},
+      body:JSON.stringify({revision,backup:result,fuel:fuelRef,fuelDelete})});
     const added=result.garage.cars.find(c=>!backup.garage.cars.some(old=>old.id===c.id));
-    revision=response.revision;backup=result;if(added)selected=added.id;else if(!car())selected=result.garage.selected||result.garage.cars[0]?.id;
-    $('modal').close();render();syncStatus(response,fuelRef?'Rifornimento registrato anche in rendiCo.':'Salvataggio completato.');
+    revision=response.revision;backup=response.backup;
+    if(added)selected=added.id;else if(!car())selected=backup.garage.selected||backup.garage.cars[0]?.id;
+    const message=fuelRef?'Rifornimento registrato anche in rendiCo.':onSave.success;
+    $('modal').close();render();syncStatus(response,message);
   }catch(err){$('formError').textContent=err.message+' Se necessario, chiudi e aggiorna la pagina prima di riprovare.'}
   finally{busy=false;$('submit').disabled=false;$('close').disabled=false}
 };
@@ -153,8 +158,8 @@ function activity(kind,prior){
     const qty=field('quantity','Quantità','number',draft.quantity,{min:0.001,max:99999,step:0.001,required:true});
     const unit=()=>qty.parentNode.firstChild.textContent='Quantità ('+fuelUnit(fuel.value)+')';fuel.onchange=unit;unit();
     field('full','Pieno completo','checkbox',draft.full);
-    field('station','Distributore','text',draft.station);
-    stationAddress(draft.stationAddress);
+    const station=field('station','Distributore','text',draft.station,{maxLength:200});
+    stationAddress(station,draft.stationAddress);
   }
   if(hasReceipt)receipt=receiptFields(draft.receipt);
   if(kind===routeKind)field('destination','Destinazione','text',draft.destination);
@@ -164,56 +169,100 @@ function activity(kind,prior){
   }
   field('notes','Note','textarea',draft.notes);
   for(const item of draft.items)$('fields').append(node('p',item.name+' · '+money(item.cents)));
+  if(prior){
+    const remove=button(isFuel?'Elimina rifornimento':'Elimina dal Diario',()=>{
+      if(busy)return;
+      $('modal').close();
+      deleteEntry(prior);
+    });
+    remove.className='delete-entry';
+    $('fields').append(remove);
+  }
 }
-function stationAddress(value){
+function deleteEntry(entry){
+  const isFuel=entry.kind===fuelKind;
+  const title=isFuel?'Eliminare il rifornimento?':'Eliminare la registrazione?';
+  const confirm=isFuel?'Elimina rifornimento':'Elimina registrazione';
+  const success=isFuel?'Rifornimento eliminato.':'Registrazione eliminata.';
+  if(!dialog(title,b=>{
+    const vehicle=car(b);
+    vehicle.events=vehicle.events.filter(e=>e.id!==entry.id);
+    if(isFuel)fuelDelete={car:vehicle.id,event:entry.id};
+  },confirm,false,success))return;
+  const amount=spendingKinds.includes(entry.kind)?money(entry.cents):'';
+  $('fields').append(node('p',[entry.title||entry.kind,dateLabel(entry.date),entry.station,amount].filter(Boolean).join(' · ')));
+  if(entry.receipt)$('fields').append(node('p','Verrà eliminata anche la foto allegata.'));
+  if(isFuel&&entry.rendico)$('fields').append(node('p','La cancellazione verrà inviata anche a rendiCo. I movimenti bancari importati restano disponibili.'));
+}
+function stationAddress(station,value){
   const address=field('stationAddress','Indirizzo del distributore','text',value,{maxLength:300});
   const message=node('small',null,'field-message');
   message.setAttribute('role','status');
-  const credit=node('a','© OpenStreetMap');
-  credit.href='https://www.openstreetmap.org/copyright';
+  const results=node('ul',null,'station-results');
+  const credit=node('a','Fonte: MIMIT · Osservaprezzi Carburanti');
+  credit.href='https://www.mimit.gov.it/index.php/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti';
   credit.target='_blank';credit.rel='noopener noreferrer';
-  const lookup=button('Acquisisci indirizzo dalla posizione',async ()=>{
+  const positionButton=button('Distributori vicini a me',()=>{
     if(!isSecureContext||!navigator.geolocation){
-      message.textContent='La posizione richiede HTTPS. Apri Autorimessa da Nabu Casa oppure inserisci l’indirizzo a mano.';
+      message.textContent='Il GPS richiede HTTPS. Usa Nabu Casa oppure cerca per comune.';
       return;
     }
-    lookup.disabled=true;
-    const previous=address.value;
-    let edited=false;
-    const markEdited=()=>{edited=true};
-    address.addEventListener('input',markEdited);
-    message.textContent='Ricerca dell’indirizzo…';
-    try{
-      const {coords}=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,
-        {enableHighAccuracy:true,timeout:12000,maximumAge:0}));
-      if(!address.isConnected||!$('modal').open||busy)return;
-      const query=new URLSearchParams({lat:coords.latitude.toFixed(4),lon:coords.longitude.toFixed(4),
-        lang:'it',limit:'1',radius:'0.25'});
-      const result=await fetch('https://photon.komoot.io/reverse?'+query,
-        {credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)});
-      if(!result.ok)throw Error();
-      const data=(await result.json()).features?.[0]?.properties;
-      const street=data?.street||(data?.type==='street'||data?.osm_key==='highway'?data.name:'');
-      if(!street)throw Error();
-      const locality=data.city||data.town||data.village||data.locality||data.county;
-      const suggestion=[[street,data.housenumber].filter(Boolean).join(' '),
-        [data.postcode,locality].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-      if(edited||address.value!==previous)return;
-      if(!address.isConnected||!$('modal').open||busy)return;
-      address.value=suggestion.slice(0,address.maxLength);
-      message.textContent='Controlla l’indirizzo suggerito prima di salvare.';
-    }catch(error){
-      message.textContent=error.code===1?'Consenti l’accesso alla posizione oppure inserisci l’indirizzo a mano.':
-        'Indirizzo non disponibile. Riprova o inseriscilo a mano.';
-    }finally{
-      address.removeEventListener('input',markEdited);
-      lookup.disabled=false;
-      if(message.textContent==='Ricerca dell’indirizzo…')message.textContent='';
-    }
+    find(async ()=>{
+      try{
+        const {coords}=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,
+          {enableHighAccuracy:false,timeout:10000,maximumAge:60000}));
+        return {lat:Number(coords.latitude.toFixed(3)),lon:Number(coords.longitude.toFixed(3)),accuracy:Math.round(coords.accuracy)};
+      }catch(error){
+        throw Error(error.code===1?'Il browser non ha consentito il GPS. Cerca per comune o per distributore.':
+          'Posizione non disponibile. Cerca per comune o per distributore.');
+      }
+    });
   });
-  const info=node('small','Per la ricerca, la posizione viene inviata a Photon (Komoot). ');
+  const query=field('stationQuery','Cerca per comune o distributore','search','',{maxLength:100});
+  query.addEventListener('keydown',event=>{
+    if(event.key==='Enter'){event.preventDefault();searchButton.click()}
+  });
+  const searchButton=button('Cerca nell’anagrafica',()=>find(()=>{
+    const value=query.value.trim();
+    if(value.length<2)throw Error('Scrivi almeno due caratteri. Ad esempio: Saronno o un nome di distributore.');
+    return {query:value};
+  }));
+  function showStation(item){
+    const select=button(item.name,()=>{
+      station.value=item.name;address.value=item.address;
+      results.replaceChildren();
+      message.textContent='Distributore selezionato. Puoi correggere nome e indirizzo.';
+    });
+    select.append(node('small',[item.address,item.distance!=null?'circa '+fmt(item.distance)+' m':''].filter(Boolean).join(' · ')));
+    const li=node('li');
+    li.append(select);
+    return li;
+  }
+  async function find(params){
+    positionButton.disabled=searchButton.disabled=true;
+    results.replaceChildren();
+    message.textContent='Ricerca dei distributori…';
+    try{
+      const data=await params();
+      if(!address.isConnected||!$('modal').open||busy)return;
+      const response=await fetch('api/stations',{method:'POST',
+        headers:{'Content-Type':'application/json','X-Autorimessa':'1'},body:JSON.stringify(data)});
+      const list=await response.json();
+      if(!response.ok)throw Error(list.error||'Anagrafica MIMIT non disponibile.');
+      results.replaceChildren(...list.stations.map(showStation));
+      message.textContent=list.stations.length?'Scegli il distributore corretto.':'Nessun distributore trovato. Prova con il comune o inserisci i dati a mano.';
+    }catch(error){
+      message.textContent=error.message;
+    }finally{
+      positionButton.disabled=searchButton.disabled=false;
+      if(message.textContent==='Ricerca dei distributori…')message.textContent='';
+    }
+  }
+  // Put the location action before the text-search input.
+  query.parentNode.before(positionButton);
+  const info=node('small');
   info.append(credit);
-  $('fields').append(lookup,info,message);
+  $('fields').append(searchButton,info,message,results);
 }
 function imageBlob(receipt){
   const bytes=Uint8Array.from(atob(receipt.data),char=>char.charCodeAt(0));
@@ -224,40 +273,48 @@ function imageBlob(receipt){
      bytes[8]===87&&bytes[9]===69&&bytes[10]===66&&bytes[11]===80)type='image/webp';
   return new Blob([bytes],{type:type||'application/octet-stream'});
 }
+async function archiveReceipt(receipt){
+  const response=await fetch('api/receipts',{method:'POST',
+    headers:{'Content-Type':'application/octet-stream','X-Autorimessa':'1'},body:receipt.blob});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'Foto non archiviata. Controlla la connessione e riprova.');
+  return {name:receipt.name,photo:data.photo};
+}
 async function prepareReceipt(file){
-  if(file.size>35*1024*1024)throw Error('Scegli una foto da 35 MB o meno.');
   const url=URL.createObjectURL(file);
   try{
     const image=new Image();
     image.src=url;
-    try{await image.decode()}catch{throw Error('Formato foto non leggibile. Scegli un’immagine JPEG, PNG o WebP.')}
+    try{await image.decode()}catch{
+      if(/\.hei[cf]$/i.test(file.name)||/^image\/hei[cf]$/i.test(file.type)){
+        return {name:file.name||'Scontrino.heic',blob:file};
+      }
+      throw Error('Foto non leggibile. Riprova con uno scatto o un file JPEG, PNG o WebP.');
+    }
     const canvas=document.createElement('canvas');
-    const context=canvas.getContext('2d',{alpha:false});
     const ratio=Math.min(1,2400/Math.max(image.naturalWidth,image.naturalHeight));
     canvas.width=Math.max(1,Math.round(image.naturalWidth*ratio));
     canvas.height=Math.max(1,Math.round(image.naturalHeight*ratio));
+    const context=canvas.getContext('2d',{alpha:false});
     context.fillStyle='#fff';
     context.fillRect(0,0,canvas.width,canvas.height);
     context.drawImage(image,0,0,canvas.width,canvas.height);
-    let encoded;
-    for(const quality of [0.85,0.7,0.55]){
-      encoded=canvas.toDataURL('image/jpeg',quality);
-      if(encoded.length<=360000)break;
-    }
-    if(encoded.length>550000)throw Error('La foto resta troppo grande. Ritagliala attorno allo scontrino e riprova.');
-    return {name:(file.name.replace(/\.[^.]+$/,'')||'Scontrino').slice(0,160)+'.jpg',data:encoded.split(',')[1]};
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.88));
+    if(!blob)throw Error('Impossibile preparare la foto. Riprova con un altro scatto.');
+    return {name:(file.name.replace(/\.[^.]+$/,'')||'Scontrino').slice(0,160)+'.jpg',blob};
   }finally{URL.revokeObjectURL(url)}
 }
 function receiptFields(original){
   let receipt=original;
   let pending=null;
+  let error=null;
   const input=field('receiptFile','Foto dello scontrino','file');
   input.accept='image/*';
   const info=node('p',null,'muted');
   info.setAttribute('role','status');
   const remove=button('Rimuovi scontrino',()=>{
     if(busy)return;
-    receipt=null;info.textContent='Scontrino rimosso. Salva per confermare.';draw();
+    receipt=null;error=null;info.textContent='Scontrino rimosso. Salva per confermare.';draw();
   });
   const preview=button('Anteprima scontrino',()=>showReceipt(receipt));
   function draw(){
@@ -269,36 +326,72 @@ function receiptFields(original){
     input.value='';
     if(!file||busy)return;
     input.disabled=true;
+    error=null;
     pending=prepareReceipt(file);
     draw();info.textContent='Preparazione della foto…';
     try{receipt=await pending;info.textContent='Foto pronta. Salva per archiviarla.'}
-    catch(error){info.textContent=error.message}
+    catch(cause){error=cause;info.textContent=cause.message}
     finally{pending=null;input.disabled=false;draw()}
   };
   $('fields').append(preview,remove,info);
   draw();
   return {async value(){
     if(pending)await pending;
+    if(error)throw error;
+    if(receipt?.blob)receipt=await archiveReceipt(receipt);
     return receipt;
   }};
 }
-function showReceipt(receipt){
-  let blob;
-  try{blob=imageBlob(receipt)}catch{status('Scontrino non leggibile.');return}
-  const url=URL.createObjectURL(blob);
+async function showReceipt(receipt){
   const viewer=$('receiptViewer');
+  if(viewer.open)return;
   const image=$('receiptImage');
-  image.hidden=!blob.type.startsWith('image/');
   const notice=$('receiptNotice');
-  notice.hidden=!image.hidden;
-  image.onerror=()=>{image.hidden=true;notice.hidden=false};
-  if(!image.hidden)image.src=url;
   const link=$('receiptDownload');
-  link.href=url;link.download=receipt.name||'Scontrino';
+  const share=$('receiptShare');
+  image.hidden=true;
+  notice.hidden=false;
+  notice.textContent='Caricamento dello scontrino…';
+  link.hidden=true;
+  share.hidden=true;
   viewer.showModal();
-  viewer.addEventListener('close',()=>{
-    image.removeAttribute('src');link.removeAttribute('href');URL.revokeObjectURL(url);
-  },{once:true});
+  const controller=new AbortController();
+  const cancel=()=>controller.abort();
+  viewer.addEventListener('close',cancel,{once:true});
+  try{
+    let blob=receipt.blob;
+    if(receipt.photo){
+      const response=await fetch('api/receipts/'+receipt.photo,{signal:controller.signal});
+      if(!response.ok)throw Error();
+      blob=await response.blob();
+    }
+    if(!blob)blob=imageBlob(receipt);
+    if(controller.signal.aborted)return;
+    const url=URL.createObjectURL(blob);
+    viewer.addEventListener('close',()=>{
+      image.removeAttribute('src');link.removeAttribute('href');share.onclick=null;URL.revokeObjectURL(url);
+    },{once:true});
+    const canPreview=blob.type.startsWith('image/');
+    image.hidden=!canPreview;
+    notice.hidden=canPreview;
+    notice.textContent='L’anteprima non è disponibile per questo file.';
+    image.onerror=()=>{image.hidden=true;notice.hidden=false};
+    if(canPreview)image.src=url;
+    const name=receipt.name||'Scontrino';
+    link.href=url;link.download=name;link.hidden=false;
+    const file=new File([blob],name,{type:blob.type});
+    if(navigator.canShare?.({files:[file]})){
+      share.hidden=false;
+      share.onclick=()=>navigator.share({files:[file]}).catch(error=>{
+        if(error.name!=='AbortError'){
+          notice.textContent='Usa Scarica per salvare lo scontrino.';
+          notice.hidden=false;
+        }
+      });
+    }
+  }catch{
+    if(!controller.signal.aborted)notice.textContent='Scontrino non disponibile. Riprova tra poco.';
+  }
 }
 $('receiptClose').onclick=()=>$('receiptViewer').close();
 function fuelIntervals(events){
@@ -445,7 +538,20 @@ for(const key of ['journal','due','analysis'])$(key+'Tab').onclick=()=>{tab=key;
 $('fuel').onclick=()=>activity(fuelKind);
 $('activity').onclick=()=>{if(dialog('Scegli un’attività',null))for(const k of activityKinds)$('fields').append(button(k,()=>{$('modal').close();activity(k)}))};
 $('newDue').onclick=()=>due();$('newCar').onclick=$('firstCar').onclick=addCar;
-function download(){const url=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'}));const a=node('a');a.href=url;a.download='Autorimessa-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
+function download(){
+  const link=node('a');link.href='api/export';link.download='Autorimessa-backup.json';link.click();
+}
+async function prepareImport(incoming){
+  const attachments=incoming.garage.cars.flatMap(car=>Array.isArray(car.events)?car.events:[])
+    .filter(event=>typeof event?.receipt?.data==='string'&&!event.receipt.photo);
+  for(const [index,event] of attachments.entries()){
+    $('formError').textContent='Ripristino scontrini: '+(index+1)+' di '+attachments.length+'…';
+    const receipt=event.receipt;
+    event.receipt=await archiveReceipt({name:receipt.name,blob:imageBlob(receipt)});
+  }
+  $('formError').textContent='';
+  return incoming;
+}
 $('backup').onclick=()=>{if(dialog('Dati e backup',null)){
   $('fields').append(node('p','Il backup JSON comprende tutti i veicoli e gli eventuali allegati. Conservalo in un luogo privato.'),button('Esporta backup JSON',download),button('Importa backup JSON',()=>{$('modal').close();$('file').click()}))}};
 $('firstImport').onclick=()=>$('file').click();
@@ -458,7 +564,6 @@ $('file').onchange=async e=>{
   $('firstImport').disabled=true;
   try{
     status('Lettura del file…');
-    if(file.size>16*1024*1024)throw Error('Il file supera il limite di 16 MiB.');
     const contents=await file.text();
     let incoming;
     try{incoming=JSON.parse(contents.replace(/^\uFEFF/,''))}catch{
@@ -472,7 +577,7 @@ $('file').onchange=async e=>{
     // Returning from the iOS file picker can trigger a garage refresh.
     // Wait for that refresh before showing the import confirmation.
     await pendingRefresh;
-    if(!dialog('Conferma importazione',()=>incoming,'Importa garage',true)){
+    if(!dialog('Conferma importazione',()=>prepareImport(incoming),'Importa garage',true)){
       throw Error('Il garage non è disponibile. Riapri Autorimessa e riprova.');
     }
     status('');

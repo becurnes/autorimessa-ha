@@ -54,6 +54,7 @@ if __name__ == '__main__':
     from waitress import serve
     server.fuel_sync.KEY = fuel_key
     server.ALLOWED_USER = allowed_user
+    server.enable_wal()
     serve(server.application, host='0.0.0.0', port=8099, threads=4,
           connection_limit=48, channel_timeout=20, cleanup_interval=5,
           max_request_header_size=16384, max_request_body_size=server.MAX,

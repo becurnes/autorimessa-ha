@@ -8,4 +8,10 @@
 #receiptViewer{width:min(640px,94vw)}
 #receiptImage{max-width:100%;height:auto}
 #receiptDownload{color:inherit;padding:9px 5px}
+.station-results{list-style:none;padding:0;margin:6px 0}
+.station-results li+li{margin-top:5px}
+.station-results button{width:100%;text-align:left}
+.station-results small{display:block;font-weight:400}
+.delete-entry{margin-top:10px;color:#a02725}
+@media(prefers-color-scheme:dark){.delete-entry{color:#ff9792}}
 [hidden]{display:none!important}

@@ -1,7 +1,9 @@
 """Validate the Codable backup format before committing a garage."""
 from base64 import b64decode
 from math import isfinite
+import re
 from uuid import UUID
+from receipts import PHOTO_ID
 
 KINDS = ('Rifornimento','Manutenzione','Spesa','Entrata','Percorso','Lettura','Lista di controllo')
 PREFS = 'stations places payments services expenses incomes reasons inspections fuels'.split()
@@ -59,7 +61,14 @@ def event(e):
     records(e['items'],lambda x:fields(x,{'name':str,'cents':int}))
     records(e['checks'],lambda x:fields(x,{'name':str,'done':bool}))
     for p in e.get('route') or []: position(p)
-    if e.get('receipt') is not None: attachment(e['receipt'])
+    if e.get('receipt') is not None:
+        receipt = e['receipt']
+        fields(receipt,{'name':str})
+        if 'photo' in receipt:
+            require(set(receipt)=={'name','photo'} and type(receipt['photo']) is str and
+                    re.fullmatch(PHOTO_ID,receipt['photo']))
+        else:
+            attachment(receipt)
 
 def car(c):
     fields(c,{**dict.fromkeys('name make model plate year vin fuel'.split(),str),'initialKm':int,'budget':int,'events':list,'dues':list},
