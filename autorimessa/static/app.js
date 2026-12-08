@@ -63,7 +63,7 @@ function syncStatus(data, fallback=''){
   }));
 }
 function dialog(title,save,submit='Salva',importDialog=false,success='Salvataggio completato.'){
-  if(!backup||busy||((pendingRefresh||readingImport)&&!importDialog))return false;
+  if(!backup||busy||(readingImport&&!importDialog))return false;
   fuelRef=null;
   formDirty=false;
   $('fields').replaceChildren();$('formError').textContent='';$('modalTitle').textContent=title;
