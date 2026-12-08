@@ -53,8 +53,9 @@ def attachment(a):
 
 def event(e):
     fields(e,{'kind':str,'date':'date','title':str,'cents':int,'fuel':str,'full':bool,'station':str,'payment':str,'notes':str,'destination':str,'items':list,'checks':list},
-           {'km':int,'quantity':'num','startKm':int,'route':list})
+           {'km':int,'quantity':'num','startKm':int,'route':list,'stationAddress':str})
     require(e['kind'] in KINDS)
+    if e.get('stationAddress') is not None: require(len(e['stationAddress'])<=300)
     records(e['items'],lambda x:fields(x,{'name':str,'cents':int}))
     records(e['checks'],lambda x:fields(x,{'name':str,'done':bool}))
     for p in e.get('route') or []: position(p)

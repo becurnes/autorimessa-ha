@@ -19,7 +19,7 @@ def application(env, start):
             body=json.dumps(body,allow_nan=False).encode()
         start(status,[('Content-Type',mime+'; charset=utf-8'),('Content-Length',str(len(body))),
             ('Cache-Control','no-store'),('X-Content-Type-Options','nosniff'),('Referrer-Policy','no-referrer'),
-            ('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")])
+            ('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://photon.komoot.io; img-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")])
         return [body]
     uid=env.get('HTTP_X_REMOTE_USER_ID','').strip()
     if env.get('REMOTE_ADDR')!='172.30.32.2' or not uid:
