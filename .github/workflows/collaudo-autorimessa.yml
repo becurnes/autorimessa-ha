@@ -10,6 +10,9 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: '2235644cee19e403d008533143d5e3f8e192e126'
+          persist-credentials: false
       - name: Compila il componente aggiuntivo
         run: docker build autorimessa
       - name: Prepara Chromium e WebKit
@@ -26,6 +29,7 @@ jobs:
           import sys
           import tempfile
           import threading
+          import time
           from wsgiref.simple_server import make_server
 
           from playwright.sync_api import sync_playwright, expect
@@ -36,13 +40,15 @@ jobs:
           prefix = '/api/hassio_ingress/demo/'
           def ingress(env, start):
               if env['PATH_INFO'] == '/':
-                  body = f'<iframe src="{prefix}" title="Autorimessa" style="border:0;width:100vw;height:100vh"></iframe>'.encode()
+                  body = f'<meta name="viewport" content="width=device-width, initial-scale=1"><iframe src="{prefix}" title="Autorimessa" style="border:0;width:100vw;height:100vh"></iframe>'.encode()
                   start('200 OK',[('Content-Type','text/html')])
                   return [body]
               if not env['PATH_INFO'].startswith(prefix):
                   start('404 Not Found',[])
                   return [b'']
               env['PATH_INFO'] = env['PATH_INFO'][len(prefix)-1:]
+              if env['PATH_INFO']=='/api/garage' and env['REQUEST_METHOD']=='GET':
+                  time.sleep(0.15)
               env['HTTP_X_INGRESS_PATH'] = prefix[:-1]
               env['REMOTE_ADDR'] = '172.30.32.2'
               env['HTTP_X_REMOTE_USER_ID'] = 'test'
