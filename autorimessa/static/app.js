@@ -3,7 +3,8 @@ const $ = id => document.getElementById(id);
 const [fuelKind, maintenanceKind, expenseKind, routeKind, readingKind, checklistKind] =
   ['Rifornimento','Manutenzione','Spesa','Percorso','Lettura','Lista di controllo'];
 const spendingKinds = [fuelKind, maintenanceKind, expenseKind];
-const activityKinds = [maintenanceKind, expenseKind, routeKind, readingKind, checklistKind];
+const incomeKind = 'Entrata';
+const activityKinds = [maintenanceKind, expenseKind, incomeKind, routeKind, readingKind, checklistKind];
 const epoch = Date.UTC(2001,0,1);
 const money = cents => (cents/100).toLocaleString('it-IT',{style:'currency',currency:'EUR'});
 const fmt = n => n.toLocaleString('it-IT');
@@ -19,9 +20,10 @@ const uid = () => {
   const h=Array.from(b,v=>v.toString(16).padStart(2,'0')).join('');
   return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join('-');
 };
+let formDirty=false;
 let setupError='', integrated=false, fuelRef=null, fuelDelete=null;
-let backup, revision, selected, tab='journal', onSave, busy=false, pendingRefresh=null, readingImport=false, search='';
-const car = (data=backup) => data.garage.cars.find(c=>c.id===selected);
+let backup, revision, selected, onSave, busy=false, pendingRefresh=null, readingImport=false;
+const car = (data=backup) => data?.garage.cars.find(c=>c.id===selected);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 function button(label,fn){const b=node('button',label);b.type='button';b.onclick=fn;return b}
 function status(text){$('status').textContent=text}
@@ -43,10 +45,11 @@ async function loadGarage(){
     integrated=data.integrated;
     setupError=data.setupError||'';
     backup=data.backup;revision=data.revision;
-    if(!car())selected=backup.garage.selected||backup.garage.cars[0]?.id;
+    if(!car())selected=backup.garage.cars.find(c=>c.id===backup.garage.selected)?.id ?? backup.garage.cars[0]?.id;
     if(changed)render();
+    $('connection').textContent='Garage connesso';
     syncStatus(data);
-  }catch(e){status(e.message+' Controlla la connessione.')}
+  }catch(e){$('connection').textContent='Connessione non disponibile';status(e.message+' Controlla la connessione.')}
 }
 function syncStatus(data, fallback=''){
   status(data.pending ? 'Garage salvato. Invii a rendiCo in attesa: '+data.pending+'. '+(data.syncError||setupError) : fallback);
@@ -62,6 +65,7 @@ function syncStatus(data, fallback=''){
 function dialog(title,save,submit='Salva',importDialog=false,success='Salvataggio completato.'){
   if(!backup||busy||((pendingRefresh||readingImport)&&!importDialog))return false;
   fuelRef=null;
+  formDirty=false;
   $('fields').replaceChildren();$('formError').textContent='';$('modalTitle').textContent=title;
   $('submit').hidden=!save;$('submit').textContent=submit;
   onSave=save&&{save,success};
@@ -91,24 +95,41 @@ $('form').onsubmit=async e=>{
       body:JSON.stringify({revision,backup:result,fuel:fuelRef,fuelDelete})});
     const added=result.garage.cars.find(c=>!backup.garage.cars.some(old=>old.id===c.id));
     revision=response.revision;backup=response.backup;
-    if(added)selected=added.id;else if(!car())selected=backup.garage.selected||backup.garage.cars[0]?.id;
+    if(added)selected=added.id;else if(!car())selected=backup.garage.cars.find(c=>c.id===backup.garage.selected)?.id ?? backup.garage.cars[0]?.id;
     const message=fuelRef?'Rifornimento registrato anche in rendiCo.':onSave.success;
     $('modal').close();render();syncStatus(response,message);
   }catch(err){$('formError').textContent=err.message+' Se necessario, chiudi e aggiorna la pagina prima di riprovare.'}
   finally{busy=false;$('submit').disabled=false;$('close').disabled=false}
 };
-$('close').onclick=()=>$('modal').close();
-$('modal').oncancel=e=>{if(busy)e.preventDefault()};
-function addCar(){
-  if(!dialog('Aggiungi veicolo',(b,f)=>{
-    const c={id:uid(),name:f.get('name').trim(),make:f.get('make'),model:f.get('model'),fuel:f.get('fuel'),plate:f.get('plate'),initialKm:Number(f.get('km')),year:'',vin:'',budget:0,events:[],dues:[]};
-    if(!c.name)throw Error('Inserisci il nome del veicolo.');
-    b.garage.cars.push(c);b.garage.selected=c.id;
+function canCloseForm(){
+  return !busy && (!onSave || !formDirty || window.confirm('Chiudere senza salvare le modifiche?'));
+}
+$('form').addEventListener('input',()=>{formDirty=true});
+$('form').addEventListener('change',()=>{formDirty=true});
+$('close').onclick=()=>{if(canCloseForm())$('modal').close()};
+$('modal').oncancel=e=>{if(!canCloseForm())e.preventDefault()};
+function addCar(prior){
+  const fuels=['Benzina','Diesel','GPL','Metano','Elettricità','Altro'];
+  if(!dialog(prior?'Modifica anagrafica':'Aggiungi veicolo',(b,f)=>{
+    const record=prior?car(b):{id:uid(),budget:0,events:[],dues:[]};
+    for(const key of ['name','make','model','fuel','plate','year','vin','notes'])record[key]=f.get(key).trim();
+    record.initialKm=Number(f.get('km'));
+    if(!record.name)throw Error('Inserisci il nome del veicolo.');
+    if(!prior){
+      b.garage.cars.push(record);
+      b.garage.selected=record.id;
+    }
   }))return;
-  field('name','Nome del veicolo','text','',{required:true,maxLength:80});
-  field('make','Marca','text');field('model','Modello','text');field('plate','Targa','text');
-  field('fuel','Alimentazione','select','Benzina',{choices:['Benzina','Diesel','GPL','Metano','Elettricità','Altro']});
-  field('km','Chilometri iniziali','number',0,{required:true,min:0,max:9999999});
+  field('name','Nome del veicolo','text',prior?.name,{required:true,maxLength:80});
+  field('make','Marca','text',prior?.make);
+  field('model','Modello','text',prior?.model);
+  field('plate','Targa','text',prior?.plate);
+  field('year','Anno di immatricolazione','text',prior?.year);
+  field('vin','Numero di telaio','text',prior?.vin);
+  const fuel=prior?.fuel??fuels[0];
+  field('fuel','Alimentazione','select',fuel,{choices:[...new Set([fuel,...fuels])]});
+  field('km','Chilometri iniziali','number',prior?.initialKm??0,{required:true,min:0,max:9999999});
+  field('notes','Note','textarea',prior?.notes);
 }
 function activity(kind,prior){
   const isFuel=kind===fuelKind;
@@ -146,7 +167,7 @@ function activity(kind,prior){
   field('date','Data e ora','datetime-local',originalDate,{required:true});
   field('km','Contachilometri (km)','number',draft.km,{min:0,max:9999999});
   field('title','Descrizione','text',draft.title,{required:![fuelKind,readingKind].includes(kind),maxLength:200});
-  if(hasReceipt&&!isFuel){
+  if((hasReceipt&&!isFuel)||kind===incomeKind){
     field('amount','Importo (€)','number',prior?draft.cents/100:'',{min:0,max:99999999,step:0.01,required:true});
     field('payment','Metodo di pagamento (carta, contanti…)','text',draft.payment);
   }
@@ -172,7 +193,7 @@ function activity(kind,prior){
   for(const item of draft.items)$('fields').append(node('p',item.name+' · '+money(item.cents)));
   if(prior){
     const remove=button(isFuel?'Elimina rifornimento':'Elimina dal Diario',()=>{
-      if(busy)return;
+      if(!canCloseForm())return;
       $('modal').close();
       deleteEntry(prior);
     });
@@ -357,7 +378,7 @@ function receiptFields(original){
   info.setAttribute('role','status');
   const remove=button('Rimuovi scontrino',()=>{
     if(busy)return;
-    receipt=null;error=null;info.textContent='Scontrino rimosso. Salva per confermare.';draw();
+    formDirty=true;receipt=null;error=null;info.textContent='Scontrino rimosso. Salva per confermare.';draw();
   });
   const preview=button('Anteprima scontrino',()=>showReceipt(receipt));
   function draw(){
@@ -532,55 +553,6 @@ function row(title,detail,right,edit){
   left.append(node('strong',title),node('small',detail));if(right)end.append(node('strong',right));if(edit)end.append(button('Modifica',edit));
   wrap.append(left,end);return wrap;
 }
-function render(){
-  const cars=backup.garage.cars,c=car();$('empty').hidden=!!c;$('workspace').hidden=!c;
-  if(!c)return;
-  $('cars').replaceChildren(...cars.map(v=>new Option(v.name,v.id,false,v.id===selected)));
-  $('carName').textContent=c.name;$('carDetail').textContent=[c.make,c.model,c.plate,c.fuel].filter(Boolean).join(' · ');
-  const km=c.events.reduce((n,e)=>Math.max(n,e.km??0),c.initialKm);
-  $('odometer').textContent=fmt(km)+' km';
-  const expenses=c.events.filter(e=>spendingKinds.includes(e.kind));
-  const intervals=fuelIntervals(c.events);
-  $('spending').textContent=money(expenses.reduce((n,e)=>n+e.cents,0));
-  const latest=intervals.at(-1);
-  $('fuelCost').textContent=latest?euroPerKm(latest.costPerKm):'—';
-  $('dueCount').textContent=c.dues.filter(d=>!d.done).length;
-  for(const key of ['journal','due','analysis'])$(key+'Tab').setAttribute('aria-current',String(key===tab));
-  const content=$('content');content.replaceChildren();const card=node('div',null,'card');
-  if(tab==='journal'){
-    content.append(node('h2','Diario del veicolo'));const input=node('input');input.type='search';input.placeholder='Cerca per attività, descrizione o distributore';input.setAttribute('aria-label','Cerca nel diario');input.value=search;content.append(input);
-    function draw(){search=input.value;card.replaceChildren();const events=c.events.filter(e=>e.kind===fuelKind||activityKinds.includes(e.kind))
-      .filter(e=>[e.title,e.kind,e.station,e.stationAddress,e.notes].join(' ').toLocaleLowerCase().includes(search.toLocaleLowerCase())).sort((a,b)=>b.date-a.date);
-      for(const e of events){
-        const details=[dateLabel(e.date),e.km!=null?fmt(e.km)+' km':'',e.station,e.stationAddress,
-          e.quantity!=null?fmt(e.quantity)+' '+fuelUnit(e.fuel):'',e.kind===fuelKind&&e.full?'Pieno completo':''].filter(Boolean);
-        const item=row(e.title||e.kind,details.join(' · '),spendingKinds.includes(e.kind)?money(e.cents):'',()=>activity(e.kind,e));
-        if(e.receipt)item.firstElementChild.append(button('Scontrino',()=>showReceipt(e.receipt)));
-        card.append(item);
-      }
-      if(!events.length)card.append(node('p',search?'Nessun risultato.':'Nessuna registrazione.'))}
-    input.oninput=draw;draw();
-  }else if(tab==='due'){
-    content.append(node('h2','Scadenze'));const today=new Date();today.setHours(0,0,0,0);
-    for(const d of [...c.dues].sort((a,b)=>Number(a.done)-Number(b.done)||(a.date??Infinity)-(b.date??Infinity))){
-      const state=d.done?'Completata':(d.km!=null&&km>=d.km)||(d.date!=null&&instant(d.date)<today)?'Scaduta':'Aperta';
-      card.append(row(d.title,[d.date!=null?dateLabel(d.date):'',d.km!=null?fmt(d.km)+' km':''].filter(Boolean).join(' · '),state,()=>due(d)))}
-    if(!c.dues.length)card.append(node('p','Nessuna scadenza registrata.'));
-  }else{
-    renderFuelIntervals(card,intervals);
-    card.append(node('h2','Uscite per categoria'));
-    for(const kind of spendingKinds){const list=expenses.filter(e=>e.kind===kind);card.append(row(kind,list.length+' registrazioni',money(list.reduce((n,e)=>n+e.cents,0))))}
-    const monthly=new Map();
-    for(const e of expenses){const d=instant(e.date);const key=localDate(d).slice(0,7);monthly.set(key,(monthly.get(key)||0)+e.cents)}
-    card.append(node('h2','Uscite per mese'));for(const [key,value] of [...monthly].sort().reverse()){const d=new Date(key+'-15T12:00');card.append(row(d.toLocaleDateString('it-IT',{month:'long',year:'numeric'}),'',money(value)))}
-  }
-  content.append(card);
-}
-$('cars').onchange=e=>{selected=e.target.value;search='';render()};
-for(const key of ['journal','due','analysis'])$(key+'Tab').onclick=()=>{tab=key;render()};
-$('fuel').onclick=()=>activity(fuelKind);
-$('activity').onclick=()=>{if(dialog('Scegli un’attività',null))for(const k of activityKinds)$('fields').append(button(k,()=>{$('modal').close();activity(k)}))};
-$('newDue').onclick=()=>due();$('newCar').onclick=$('firstCar').onclick=addCar;
 function download(){
   const link=node('a');link.href='api/export';link.download='Autorimessa-backup.json';link.click();
 }
@@ -595,7 +567,7 @@ async function prepareImport(incoming){
   $('formError').textContent='';
   return incoming;
 }
-$('backup').onclick=()=>{if(dialog('Dati e backup',null)){
+function openBackup(){if(dialog('Dati e backup',null)){
   $('fields').append(node('p','Il backup JSON comprende tutti i veicoli e gli eventuali allegati. Conservalo in un luogo privato.'),button('Esporta backup JSON',download),button('Importa backup JSON',()=>{$('modal').close();$('file').click()}))}};
 $('firstImport').onclick=()=>$('file').click();
 $('file').onchange=async e=>{
@@ -638,5 +610,3 @@ $('file').onchange=async e=>{
     $('firstImport').disabled=false;
   }
 };
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});window.addEventListener('focus',refresh);
-refresh();
