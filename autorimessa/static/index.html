@@ -1,13 +1,58 @@
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Autorimessa · Garage</title><link rel="stylesheet" href="style.css?v=1.4.0"><script defer src="app.js?v=1.4.1"></script></head><body>
-<header><div class="brand"><b aria-hidden="true">A</b> Autorimessa</div><button id="backup">Dati e backup</button></header>
-<main><div id="status" role="status">Apertura del garage…</div>
-<section id="empty" hidden><h1>Il tuo garage</h1><p>Importa lo storico della tua auto o aggiungi il primo veicolo.</p><button id="firstImport" class="primary">Importa storico</button> <button id="firstCar">Aggiungi veicolo</button></section>
-<div id="workspace" hidden><div class="toolbar"><label>Veicolo <select id="cars"></select></label><button id="newCar">Aggiungi veicolo</button></div>
-<section class="hero"><div><p class="eyebrow">Garage personale</p><h1 id="carName"></h1><p id="carDetail"></p></div><div><span>Contachilometri</span><strong id="odometer"></strong></div></section>
-<div class="actions"><button class="primary" id="fuel">＋ Registra rifornimento</button><button id="activity">Altra attività</button><button id="newDue">Nuova scadenza</button></div>
-<section class="metrics" aria-label="Riepilogo veicolo"><article><span>Uscite totali</span><strong id="spending"></strong></article><article><span>Costo carburante/km · ultimo intervallo</span><strong id="fuelCost"></strong></article><article><span>Scadenze aperte</span><strong id="dueCount"></strong></article></section>
-<nav aria-label="Sezioni del garage"><button id="journalTab">Diario</button><button id="dueTab">Scadenze</button><button id="analysisTab">Analisi</button></nav>
-<section id="content"></section></div></main>
-<dialog id="modal"><form id="form"><h2 id="modalTitle"></h2><div id="fields"></div><p id="formError" role="alert"></p><footer><button type="button" id="close">Chiudi</button><button type="submit" class="primary" id="submit">Salva</button></footer></form></dialog>
-<dialog id="receiptViewer" aria-labelledby="receiptTitle"><h2 id="receiptTitle">Scontrino</h2><img id="receiptImage" alt="Foto dello scontrino" hidden><p id="receiptNotice" role="status" hidden></p><footer><a id="receiptDownload" download>Scarica</a><button type="button" id="receiptShare" hidden>Condividi</button><button type="button" id="receiptClose">Chiudi</button></footer></dialog>
-<input type="file" id="file" accept=".json,application/json" class="file-picker" tabindex="-1" aria-hidden="true"></body></html>
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#172d43">
+  <title>Autorimessa</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css?v=2.0.0">
+  <script defer src="app.js?v=2.0.0"></script>
+  <script defer src="workspace.js?v=2.0.0"></script>
+</head>
+<body>
+  <header id="desktopHeader" hidden>
+    <div class="titlebar"><strong>Autorimessa</strong><span id="desktopTitle">Apertura del garage</span></div>
+    <nav id="desktopMenu" aria-label="Menu gestionale"></nav>
+    <div id="desktopTools" class="commandbar" aria-label="Comandi della sezione"></div>
+  </header>
+  <header id="mobileHeader" hidden>
+    <span>Autorimessa</span><button id="mobileSettings" type="button">Impostazioni</button>
+  </header>
+  <main id="main">
+    <div id="status" role="status">Apertura del garage…</div>
+    <section id="empty" hidden>
+      <h1>Il tuo garage</h1>
+      <p>Aggiungi un veicolo o importa uno storico Autorimessa.</p>
+      <button id="firstCar" class="primary" type="button">Aggiungi veicolo</button>
+      <button id="firstImport" type="button">Importa storico</button>
+    </section>
+    <div id="workspace" hidden></div>
+  </main>
+  <nav id="mobileNav" aria-label="Sezioni" hidden></nav>
+  <footer id="desktopStatus" hidden>
+    <span id="connection" role="status">Connessione in corso</span><span id="statusVehicle"></span>
+    <span id="statusRecords"></span><span class="version">2.0.0</span>
+  </footer>
+  <dialog id="modal" aria-labelledby="modalTitle">
+    <form id="form">
+      <h2 id="modalTitle"></h2>
+      <div id="fields"></div>
+      <p id="formError" role="alert"></p>
+      <footer>
+        <button type="button" id="close">Chiudi</button>
+        <button type="submit" class="primary" id="submit">Salva</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="receiptViewer" aria-labelledby="receiptTitle">
+    <h2 id="receiptTitle">Scontrino</h2>
+    <img id="receiptImage" alt="Foto dello scontrino" hidden>
+    <p id="receiptNotice" role="status" hidden></p>
+    <footer><a id="receiptDownload" download>Scarica</a><button type="button" id="receiptShare" hidden>Condividi</button><button type="button" id="receiptClose">Chiudi</button></footer>
+  </dialog>
+  <input type="file" id="file" accept=".json,application/json" class="file-picker" tabindex="-1" aria-hidden="true">
+</body>
+</html>
