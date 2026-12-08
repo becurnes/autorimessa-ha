@@ -283,6 +283,10 @@ function render() {
     if(c)area.append(identityStrip(c));
     renderTabs(area);
   }
+  if(c){
+    const reminder=inspectionReminder(c);
+    if(reminder)area.append(reminder);
+  }
   const work=node('div',null,wide?'desktop-work':'mobile-work');
   const screen=node('section',null,'screen');
   work.append(screen);
@@ -682,12 +686,54 @@ function renderVehicle(screen,c,wide) {
   if(wide)actions.prepend(button('Modifica anagrafica',()=>addCar(c)));
   screen.append(actions,vehicleIdentity(c));
 }
+function inspectionDue(c, today=todayStart()) {
+  const open=c.dues.filter(item=>!item.done&&/^\s*(?:prossima\s+)?revisione\b/i.test(item.title));
+  const dated=open.filter(item=>item.date!=null).sort((a,b)=>a.date-b.date);
+  // Prefer the next scheduled entry. If only past entries remain, use the most recent.
+  return dated.find(item=>localDay(instant(item.date))>=localDay(today))??dated.at(-1)??open[0];
+}
+function inspectionState(item,today=todayStart()) {
+  if(item?.date==null)return 'missing';
+  const date=instant(item.date);
+  date.setHours(0,0,0,0);
+  if(date<today)return 'expired';
+  const from=new Date(date.getFullYear(),date.getMonth()-3,1);
+  const lastDay=new Date(from.getFullYear(),from.getMonth()+1,0).getDate();
+  from.setDate(Math.min(date.getDate(),lastDay));
+  return from<=today?'soon':null;
+}
+function inspectionReminder(c) {
+  const today=todayStart(), item=inspectionDue(c,today), state=inspectionState(item,today);
+  if(!state)return null;
+  const banner=node('aside',null,'inspection-banner');
+  banner.dataset.inspection=state;
+  banner.setAttribute('aria-labelledby','inspectionTitle');
+  const label={
+    missing:'Inserisci la scadenza della revisione',
+    soon:'Prenota la revisione',
+    expired:'Revisione scaduta',
+  }[state];
+  const description={
+    missing:'Registra la data per '+c.name+' e ricevi il promemoria tre mesi prima.',
+    soon:state==='soon'?'La revisione di '+c.name+' scade il '+dateLabel(item.date)+'.':'',
+    expired:state==='expired'?'La scadenza di '+c.name+' era il '+dateLabel(item.date)+'. Prenota la revisione o aggiorna la data se l’hai già fatta.':'',
+  }[state];
+  const title=node('strong',label);
+  title.id='inspectionTitle';
+  const content=node('div');
+  content.append(title,node('p',description));
+  banner.append(icon('calendar'),content,button(state==='missing'?'Inserisci data':'Aggiorna data',()=>due(item,true)));
+  return banner;
+}
 function isOverdue(item,km) {
   return !item.done&&((item.km!=null&&km>=item.km)||(item.date!=null&&instant(item.date)<todayStart()));
 }
 function renderDues(screen,c,wide) {
   heading(screen,'Scadenze',wide?null:c.name);
-  if(!wide)screen.append(linkButton('Nuova scadenza',()=>due(),'primary'));
+  const actions=node('div',null,'inline-actions');
+  if(!wide)actions.append(linkButton('Nuova scadenza',()=>due(),'primary'));
+  actions.append(button('Scadenza revisione',()=>due(inspectionDue(c),true)));
+  screen.append(actions);
   const km=vehicleKm(c);
   const list=[...c.dues].sort((a,b)=>Number(a.done)-Number(b.done)||Number(isOverdue(b,km))-Number(isOverdue(a,km))||(a.date??Infinity)-(b.date??Infinity));
   const records=list.map(item=>{

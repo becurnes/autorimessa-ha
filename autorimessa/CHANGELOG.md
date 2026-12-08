@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.2
+
+- Moduli leggibili su iPhone con tema scuro, con campi e pulsanti coordinati.
+- Promemoria per veicolo se manca la scadenza della revisione, da tre mesi prima della data e dopo la scadenza.
+
 ## 2.0.1
 
 - Riepilogo mobile allineato al prototipo con icone originali, grafico dei consumi e azioni rapide.

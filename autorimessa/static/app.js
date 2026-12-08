@@ -536,22 +536,39 @@ function renderFuelIntervals(content,intervals){
     content.append(item);
   }
 }
-function due(prior){
-  if(!dialog(prior?'Modifica scadenza':'Nuova scadenza',(b,f)=>{
-    const d=prior?car(b).dues.find(d=>d.id===prior.id):{id:uid()};
-    d.title=f.get('title').trim();d.done=f.has('done');
-    if(!d.title||(!f.get('date')&&!f.get('km')))throw Error('Inserisci il titolo e almeno una soglia tra data e km.');
-    if(f.get('date'))d.date=seconds(new Date(f.get('date')+'T12:00'));else delete d.date;
-    if(f.get('km'))d.km=Number(f.get('km'));else delete d.km;
-    if(!prior)car(b).dues.push(d);
+function due(prior, inspection=false){
+  const title=inspection?'Scadenza della revisione':prior?'Modifica scadenza':'Nuova scadenza';
+  if(!dialog(title,(b,f)=>{
+    const record=car(b);
+    const d=prior?record.dues.find(d=>d.id===prior.id):{id:uid(),title:'Revisione',done:false};
+    if(!d)throw Error('La scadenza non è più disponibile.');
+    const date=f.get('date');
+    if(inspection&&!date)throw Error('Inserisci la data di scadenza della revisione.');
+    if(!inspection){
+      d.title=f.get('title').trim();
+      d.done=f.has('done');
+      if(!d.title||(!date&&!f.get('km')))throw Error('Inserisci il titolo e almeno una soglia tra data e km.');
+      if(f.get('km'))d.km=Number(f.get('km'));else delete d.km;
+    }
+    if(date)d.date=seconds(new Date(date+'T12:00'));else delete d.date;
+    if(!prior)record.dues.push(d);
     if(prior&&!prior.done&&d.done&&(d.repeatMonths>0||d.repeatKm>0)){
       const next={...d,id:uid(),done:false};
       if(d.repeatMonths>0&&d.date!=null){const dt=instant(d.date);dt.setMonth(dt.getMonth()+d.repeatMonths);next.date=seconds(dt)}else delete next.date;
       if(d.repeatKm>0&&d.km!=null)next.km=d.km+d.repeatKm;else delete next.km;
-      if(next.date!=null||next.km!=null)car(b).dues.push(next);
+      if(next.date!=null||next.km!=null)record.dues.push(next);
     }
   }))return;
-  field('title','Titolo','text',prior?.title,{required:true});field('date','Data','date',prior?.date!=null?localDate(instant(prior.date)).slice(0,10):'');field('km','Soglia chilometrica','number',prior?.km,{min:0,max:9999999});if(prior)field('done','Completata','checkbox',prior.done);
+  const date=prior?.date!=null?localDate(instant(prior.date)).slice(0,10):'';
+  if(inspection){
+    $('fields').append(node('p','Inserisci la prossima scadenza della revisione. Il promemoria di prenotazione comparirà tre mesi prima.'));
+    field('date','Scadenza revisione','date',date,{required:true}).focus();
+    return;
+  }
+  field('title','Titolo','text',prior?.title,{required:true});
+  field('date','Data','date',date);
+  field('km','Soglia chilometrica','number',prior?.km,{min:0,max:9999999});
+  if(prior)field('done','Completata','checkbox',prior.done);
 }
 function row(title,detail,right,edit){
   const wrap=node('div',null,'row'),left=node('div'),end=node('div');

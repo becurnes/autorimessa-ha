@@ -568,3 +568,65 @@ body[data-mode=mobile] #modal #fields input { background: var(--panel); color: v
 @media print {
   .desktop, .mobile { background: #fff; border: 0; min-height: 0 }
 }
+
+body[data-mode=mobile] dialog {
+  color: var(--ink);
+  color-scheme: inherit;
+}
+body[data-mode=mobile] dialog :is(input, select, textarea) {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--ink);
+  -webkit-text-fill-color: currentColor;
+  font-size: 16px;
+  min-height: 44px;
+}
+body[data-mode=mobile] dialog :is(input, textarea)::placeholder { color: var(--sub) }
+body[data-mode=mobile] dialog input[type=checkbox] { min-height: 0 }
+body[data-mode=mobile] dialog input[type=file] { max-width: 100% }
+body[data-mode=mobile] dialog footer button {
+  background: var(--soft);
+  border-color: var(--line);
+  color: var(--ink);
+  min-height: 44px;
+}
+body[data-mode=mobile] dialog footer .primary { color: #fff }
+body[data-mode=mobile] dialog :is(input, select, textarea, button):focus-visible {
+  outline-color: var(--accent);
+}
+.inspection-banner {
+  --banner-bg: #fff3d4;
+  --banner-line: #b17216;
+  --banner-ink: #593601;
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--banner-line);
+  border-inline-start-width: 4px;
+  background: var(--banner-bg);
+  color: var(--banner-ink);
+}
+.inspection-banner[data-inspection=expired] {
+  --banner-bg: #fff0ef; --banner-line: #a32929; --banner-ink: #761b1b;
+}
+.inspection-banner p { margin-top: 4px }
+.inspection-banner button { background: var(--panel); color: var(--ink); border-color: var(--banner-line) }
+.mobile .inspection-banner { border-radius: 12px; font-size: 14px }
+.mobile .inspection-banner button { grid-column: 2; justify-self: start; min-height: 44px }
+[data-layout=mobile][data-theme=dark] .inspection-banner {
+  --banner-bg: #302205; --banner-line: #e3a23f; --banner-ink: #ffe4ab;
+}
+[data-layout=mobile][data-theme=dark] .inspection-banner[data-inspection=expired] {
+  --banner-bg: #33191a; --banner-line: #ea7777; --banner-ink: #ffd2d2;
+}
+@media (prefers-color-scheme: dark) {
+  [data-layout=mobile][data-theme=auto] .inspection-banner {
+    --banner-bg: #302205; --banner-line: #e3a23f; --banner-ink: #ffe4ab;
+  }
+  [data-layout=mobile][data-theme=auto] .inspection-banner[data-inspection=expired] {
+    --banner-bg: #33191a; --banner-line: #ea7777; --banner-ink: #ffd2d2;
+  }
+}
