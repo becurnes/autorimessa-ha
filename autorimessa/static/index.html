@@ -4,24 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#172d43">
+  <meta name="theme-color" content="#e1e5ea">
   <title>Autorimessa</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="style.css?v=2.0.0">
-  <script defer src="app.js?v=2.0.0"></script>
-  <script defer src="workspace.js?v=2.0.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.0.1">
+  <script defer src="app.js?v=2.0.1"></script>
+  <script defer src="workspace.js?v=2.0.1"></script>
 </head>
 <body>
+  <div id="app">
   <header id="desktopHeader" hidden>
-    <div class="titlebar"><strong>Autorimessa</strong><span id="desktopTitle">Apertura del garage</span></div>
-    <nav id="desktopMenu" aria-label="Menu gestionale"></nav>
-    <div id="desktopTools" class="commandbar" aria-label="Comandi della sezione"></div>
+    <div class="window-title"><span id="desktopIcon"></span><strong>AUTORIMESSA — Gestione veicoli</strong><span class="version">2.0.1</span></div>
+    <nav id="desktopMenu" class="menus" aria-label="Menu gestionale"></nav>
+    <div id="desktopTools" class="tools commandbar" aria-label="Comandi della sezione"></div>
   </header>
   <header id="mobileHeader" hidden>
-    <span>Autorimessa</span><button id="mobileSettings" type="button">Impostazioni</button>
+    <small>Autorimessa</small>
+    <div class="headline"><h1 id="mobileTitle" tabindex="-1">Riepilogo</h1><button id="mobileSettings" class="plain profile" type="button" aria-label="Impostazioni"></button></div>
   </header>
-  <main id="main">
+  <main id="main" class="workspace">
     <div id="status" role="status">Apertura del garage…</div>
     <section id="empty" hidden>
       <h1>Il tuo garage</h1>
@@ -31,24 +33,25 @@
     </section>
     <div id="workspace" hidden></div>
   </main>
-  <nav id="mobileNav" aria-label="Sezioni" hidden></nav>
-  <footer id="desktopStatus" hidden>
+  <nav id="mobileNav" class="tabs" aria-label="Sezioni" hidden></nav>
+  <footer id="desktopStatus" class="status" hidden><span class="dot" aria-hidden="true"></span>
     <span id="connection" role="status">Connessione in corso</span><span id="statusVehicle"></span>
-    <span id="statusRecords"></span><span class="version">2.0.0</span>
+    <span id="statusRecords"></span><span class="version" id="statusDate"></span>
   </footer>
+  </div>
   <dialog id="modal" aria-labelledby="modalTitle">
     <form id="form">
-      <h2 id="modalTitle"></h2>
+      <header><h2 id="modalTitle"></h2></header>
       <div id="fields"></div>
       <p id="formError" role="alert"></p>
       <footer>
-        <button type="button" id="close">Chiudi</button>
+        <button type="button" id="close">Annulla</button>
         <button type="submit" class="primary" id="submit">Salva</button>
       </footer>
     </form>
   </dialog>
   <dialog id="receiptViewer" aria-labelledby="receiptTitle">
-    <h2 id="receiptTitle">Scontrino</h2>
+    <header><h2 id="receiptTitle">Scontrino</h2></header>
     <img id="receiptImage" alt="Foto dello scontrino" hidden>
     <p id="receiptNotice" role="status" hidden></p>
     <footer><a id="receiptDownload" download>Scarica</a><button type="button" id="receiptShare" hidden>Condividi</button><button type="button" id="receiptClose">Chiudi</button></footer>

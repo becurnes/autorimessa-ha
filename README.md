@@ -34,17 +34,17 @@ Per rimuovere una voce, in **Diario → dettaglio → Modifica** scegli **Elimin
 
 ## Autorimessa 2.0
 
-- Su iPhone e sui dispositivi touch compatti si apre **Mobile**, con riepilogo personalizzabile, diario, statistiche e veicoli nella barra inferiore. Da **Veicoli** si raggiungono scadenze e documenti. Il tema può seguire il dispositivo o essere selezionato manualmente.
-- Su computer si apre **Desktop**, con menu, comandi contestuali, registri ordinabili e schede di lavoro richiudibili. Nelle tabelle un clic apre il dettaglio. **Affianca anagrafica** mantiene a vista i dati del veicolo. Le prime 60 righe del registro vengono mostrate subito. **Mostra altre registrazioni** prosegue l’elenco, mentre il CSV comprende tutte le righe filtrate.
+- Fino a 700 px di larghezza si apre **Mobile**. Il riepilogo mostra consumo degli ultimi 30 giorni, spese del mese e prossima scadenza, con registrazione rapida. Gli indicatori si possono modificare e riordinare nelle impostazioni. Da **Veicoli** si raggiungono scadenze e documenti.
+- Con una finestra più larga si apre **Desktop** sull’anagrafica, con menu, barra dei comandi, schede dei registri e ultimi movimenti. Il comando **Salva** scarica il backup del garage. **Strumenti → Affianca o chiudi anagrafica** mantiene a vista i dati del veicolo. Le prime 60 righe del registro vengono mostrate subito. **Mostra altre registrazioni** prosegue l’elenco, mentre il CSV comprende tutte le righe filtrate.
 - Da **Impostazioni → Interfaccia** si può forzare una vista. Modalità, tema e indicatori si salvano nel browser di quel dispositivo. I dati del garage, invece, seguono l’utente di Home Assistant.
 - **Documenti** raccoglie i file allegati al veicolo e gli scontrini delle registrazioni. I PDF e le immagini aggiunti al veicolo possono pesare fino a 4 MB per file e sono inclusi nel backup. Il garage ha un limite complessivo di 16 MiB per richiesta di salvataggio. Le foto degli scontrini continuano a usare l’archivio separato.
 - Manifest e icona consentono al browser di proporre l’aggiunta alla schermata Home quando supportata. L’apertura dipende dalla validità della sessione e del percorso Ingress. Se Home Assistant chiede di autenticarsi, riapri Autorimessa dal pannello di Home Assistant. I dati restano disponibili durante una sessione online autenticata.
 
 ### Aggiornamento e ripristino
 
-La versione 2.0.0 usa lo stesso schema SQLite e lo stesso formato di backup della 1.4.1. Prima di aggiornare, crea un backup cifrato di Home Assistant che includa Autorimessa. Dopo l’aggiornamento apri l’app da Home Assistant, seleziona un veicolo e verifica il diario, uno scontrino e lo stato dell’integrazione con rendiCo. Ripeti il controllo dall’accesso remoto abituale.
+La versione 2.0.1 usa lo stesso schema SQLite e lo stesso formato di backup della 2.0.0. Prima di aggiornare, crea un backup cifrato di Home Assistant che includa Autorimessa. Dopo l’aggiornamento apri l’app da Home Assistant, seleziona un veicolo e verifica il diario, uno scontrino e lo stato dell’integrazione con rendiCo. Ripeti il controllo dall’accesso remoto abituale.
 
-Per tornare alla versione precedente, esporta prima il garage se hai registrato nuove attività dopo l’aggiornamento. Ripristina la versione 1.4.1 e i dati dal backup precedente tramite Home Assistant, poi verifica l’accesso. L’importazione del JSON sostituisce il garage dell’utente. Verifica eventuali movimenti inviati a rendiCo dopo il backup prima di ripristinare lo storico, perché ripristinare Autorimessa agisce solo sul suo archivio.
+Per tornare alla 2.0.0, esporta prima il garage se hai registrato nuove attività dopo l’aggiornamento. Ripristina la versione 2.0.0 di Autorimessa dal backup precedente tramite Home Assistant, quindi verifica l’accesso. L’importazione del JSON sostituisce il garage dell’utente. Verifica eventuali movimenti inviati a rendiCo dopo il backup prima di ripristinare lo storico, perché ripristinare Autorimessa agisce solo sul suo archivio.
 
 ### Struttura del frontend
 

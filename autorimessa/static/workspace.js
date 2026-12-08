@@ -6,21 +6,20 @@ const sections = {
   dues:'Scadenze', documents:'Documenti', settings:'Impostazioni',
 };
 const mobileSections = [
-  ['summary','home'], ['journal','journal'], ['analysis','chart'], ['vehicles','car'],
+  ['summary','heart'], ['journal','book'], ['analysis','chart'], ['vehicles','car'],
 ];
 const desktopMenus = {
-  Archivio:['summary','documents','backup'], Veicoli:['vehicles'],
+  Archivio:['documents','backup'], Veicoli:['summary','vehicles','newCar'],
   Movimenti:['journal','fuels','expenses','maintenance'], Scadenze:['dues'],
-  Statistiche:['analysis'], Strumenti:['print','export'], Impostazioni:['settings'],
-  Aiuto:['shortcuts'],
+  Statistiche:['analysis'], Strumenti:['print','export','expenses','extra','income','pin'], '?':['settings','shortcuts'],
 };
 const sectionKinds = {
   fuels:[fuelKind], expenses:[expenseKind,incomeKind], maintenance:[maintenanceKind],
 };
-const media = matchMedia('(min-width: 860px) and (hover: hover) and (pointer: fine), (min-width: 1024px)');
+const media = matchMedia('(min-width: 701px)');
 const filters = new Map();
 const summaryKeys = ['odometer','spending','consumption','lastFuel','nextDue','unitPrice','fuelCost','maintenance'];
-const defaultSummary = summaryKeys.slice(0,5);
+const defaultSummary = ['consumption','spending','nextDue'];
 const preference = (key, fallback) => {
   try { return JSON.parse(localStorage.getItem('autorimessa.2.'+key)) ?? fallback; }
   catch { return fallback; }
@@ -31,13 +30,14 @@ function storePreference(key,value) {
 }
 let layout = preference('layout','auto');
 let theme = preference('theme','auto');
-let summaryOrder = preference('summary',defaultSummary);
+let summaryOrder=preference('summary',defaultSummary);
 if(!['auto','mobile','desktop'].includes(layout))layout='auto';
 if(!['auto','light','dark'].includes(theme))theme='auto';
 if(!Array.isArray(summaryOrder))summaryOrder=[...defaultSummary];
 summaryOrder=[...new Set(summaryOrder.filter(key=>summaryKeys.includes(key)))];
 let section='summary', detailId=null, pinned=false, pendingFocus=null;
-let tabs=['summary'], period='all';
+const fixedTabs=['summary','fuels','maintenance','documents','dues'];
+let tabs=[], period='all';
 const desktop = () => layout==='desktop'||(layout==='auto'&&media.matches);
 const vehicleKm = c => c.events.reduce((value,event)=>Math.max(value,event.km??0),c.initialKm);
 const localDay = date => localDate(date).slice(0,10);
@@ -51,30 +51,41 @@ function linkButton(label,action,className) {
   if(className)control.className=className;
   return control;
 }
+const icons = {
+  car:'<path d="M3 16v-5l3-6h12l3 6v5M3 12h18M5 16v3m14-3v3M6 14h2m8 0h2"/>',
+  user:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/><path d="M5 19c0-7 14-7 14 0"/>',
+  fuel:'<path d="M4 21V3h10v18M2 21h14M6 6h6v6H6M14 13h2c4 0 0 7 4 7 3 0 2-4 2-8l-4-4"/>',
+  wallet:'<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 8V5l14-3v3m4 6h-6v5h6"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6m10-6v6M3 11h18"/>',
+  heart:'<path d="M20 5c-3-3-7-1-8 2-1-3-5-5-8-2-4 4 0 9 8 16 8-7 12-12 8-16M3 12h5l2-4 3 8 2-4h6"/>',
+  book:'<path d="M12 5C8 2 4 3 2 4v15c4-2 7-1 10 1 3-2 6-3 10-1V4c-2-1-6-2-10 1v15"/>',
+  chart:'<path d="M3 3v18h19M7 17v-6m5 6V5m5 12V8"/>',
+  new:'<path d="M5 2h10l4 4v16H5zM15 2v5h4M8 14h8m-4-4v8"/>',
+  save:'<path d="M3 3h15l3 3v15H3zM7 3v7h10V3M7 21v-7h10v7"/>',
+  edit:'<path d="m4 16 13-13 4 4L8 20l-5 1zM14 6l4 4"/>',
+  search:'<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>',
+  print:'<path d="M6 8V2h12v6M6 17H3V8h18v9h-3M6 14h12v8H6z"/>',
+  wrench:'<path d="M14 3a6 6 0 0 0-7 8L2 17l5 5 6-6a6 6 0 0 0 8-7l-4 4-5-5z"/>',
+  close:'<path d="m5 5 14 14M19 5 5 19"/>',
+  down:'<path d="m6 9 6 6 6-6"/>'
+};
 function icon(name) {
-  const paths = {
-    home:'M3 11 12 4l9 7v9h-6v-6H9v6H3z',
-    journal:'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5',
-    chart:'M4 19h16M7 16v-5m5 5V6m5 10V9',
-    car:'M4 16v3m16-3v3M4 11l2-5h12l2 5m-16 0h16v6H4zM7 14h2m6 0h2',
-  };
-  const make = tag => document.createElementNS('http://www.w3.org/2000/svg',tag);
-  const svg=make('svg'), path=make('path');
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
   svg.setAttribute('viewBox','0 0 24 24');
   svg.setAttribute('aria-hidden','true');
-  path.setAttribute('d',paths[name]);
-  svg.append(path);
+  // The paths come from the approved prototype. Data from the garage uses text nodes.
+  svg.innerHTML=icons[name]||icons.book;
   return svg;
 }
 function go(next, focus=true) {
   if(!sections[next])return;
   section=next;
   detailId=null;
-  if(desktop()&&!tabs.includes(next))tabs.push(next);
+  if(desktop()&&!fixedTabs.includes(next)&&!tabs.includes(next))tabs.push(next);
   render();
   if(focus){
     window.scrollTo(0,0);
-    $('screenTitle')?.focus({preventScroll:true});
+    (desktop()?$('screenTitle'):$('mobileTitle'))?.focus({preventScroll:true});
   }
 }
 function selectControl(label, items, value, onChange) {
@@ -91,10 +102,8 @@ function vehicleSelect(c) {
   });
 }
 function heading(target,title,subtitle) {
-  const h=node('h1',title);
-  h.id='screenTitle';
-  h.tabIndex=-1;
-  target.append(h);
+  if(desktop())return;
+  $('mobileTitle').textContent=title;
   if(subtitle)target.append(node('p',subtitle,'subtitle'));
 }
 function openActivity() {
@@ -113,6 +122,10 @@ function menuAction(key) {
     return;
   }
   if(key==='backup')openBackup();
+  if(key==='newCar')addCar();
+  if(key==='extra'&&car())openActivity();
+  if(key==='income'&&car())activity(incomeKind);
+  if(key==='pin'&&car()){pinned=!pinned;render()}
   if(key==='print')window.print();
   if(key==='export')exportRegister();
   if(key==='shortcuts')showShortcuts();
@@ -120,7 +133,7 @@ function menuAction(key) {
 function renderMenu() {
   const nav=$('desktopMenu');
   nav.replaceChildren();
-  const labels={backup:'Dati e backup', print:'Stampa vista', export:'Esporta registro CSV', shortcuts:'Scorciatoie da tastiera'};
+  const labels={pin:'Affianca o chiudi anagrafica', newCar:'Aggiungi veicolo', extra:'Nuova attività', income:'Nuova entrata', backup:'Dati e backup', print:'Stampa vista', export:'Esporta registro CSV', shortcuts:'Scorciatoie da tastiera'};
   for(const [label,keys] of Object.entries(desktopMenus)){
     const menu=node('details'), summary=node('summary',label), items=node('div',null,'dropdown');
     for(const key of keys){
@@ -137,41 +150,51 @@ function renderMenu() {
     nav.append(menu);
   }
 }
+function toolButton(label,glyph,action) {
+  const control=button(label,action), square=node('span',null,'toolicon');
+  square.append(icon(glyph));
+  control.prepend(square);
+  return control;
+}
 function renderTools(c) {
   const tools=$('desktopTools');
   tools.replaceChildren();
-  if(!c){
-    tools.append(linkButton('Nuovo veicolo',()=>addCar(),'primary'),button('Dati e backup',openBackup));
-    return;
-  }
-  const commands={
-    summary:['Nuovo rifornimento',()=>activity(fuelKind)],
-    journal:['Nuova attività',openActivity],
-    fuels:['Nuovo rifornimento',()=>activity(fuelKind)],
-    expenses:['Nuova spesa',()=>activity(expenseKind)],
-    maintenance:['Nuova manutenzione',()=>activity(maintenanceKind)],
-    vehicles:['Nuovo veicolo',()=>addCar()],
-    dues:['Nuova scadenza',()=>due()],
-    documents:['Allega documento',addDocument],
+  const contextual={
+    dues:()=>due(),
+    documents:addDocument,
+    vehicles:()=>addCar(),
+    fuels:()=>activity(fuelKind),
+    maintenance:()=>activity(maintenanceKind),
+    expenses:()=>activity(expenseKind),
   };
-  if(commands[section])tools.append(linkButton(...commands[section],'primary'));
-  if(section==='vehicles')tools.append(button('Modifica anagrafica',()=>addCar(c)));
-  if(section==='expenses')tools.append(button('Nuova entrata',()=>activity(incomeKind)));
-  if(section==='summary'||section==='fuels')tools.append(button('Altra attività',openActivity));
-  if(isRegister()){
-    tools.append(button('Cerca',()=>{
-      $('registerSearch').focus();
-      $('registerSearch').select();
-    }),button('Esporta CSV',exportRegister));
-  }
-  if(section!=='vehicles')tools.append(button(pinned?'Chiudi anagrafica affiancata':'Affianca anagrafica',()=>{
-    pinned=!pinned;
-    render();
-  }));
-  const control=vehicleSelect(c);
-  control.classList.add('desktop-vehicle');
-  control.lastChild.id='vehicleChoice';
-  tools.append(control);
+  const makeNew=contextual[section]||openActivity;
+  const search=()=>{
+    if(!isRegister())go('journal',false);
+    $('registerSearch')?.focus();
+    $('registerSearch')?.select();
+  };
+  const add=toolButton('Nuovo','new',c?makeNew:()=>addCar());
+  add.dataset.shortcut='new';
+  tools.append(add);
+  if(!c){tools.append(toolButton('Backup','book',openBackup));return}
+  tools.append(
+    toolButton('Salva','save',download),
+    toolButton('Modifica','edit',()=>addCar(c)),
+    toolButton('Ricerca','search',search),
+    toolButton('Stampa','print',()=>window.print()),
+    toolButton('Rifornimento','fuel',()=>activity(fuelKind)),
+    toolButton('Manutenzione','wrench',()=>activity(maintenanceKind)),
+    toolButton('Chiudi','close',()=>{
+      if(detailId){detailId=null;render()}
+      else if(pinned){pinned=false;render()}
+      else if(section!=='summary')go('summary');
+    }),
+  );
+  tools.children[1].setAttribute('aria-label','Salva una copia del garage');
+  tools.children[1].title='Scarica il backup del garage';
+  tools.lastElementChild.className='close-tool';
+  tools.lastElementChild.disabled=section==='summary'&&!pinned;
+  // Secondary functions are in the menu so the toolbar retains the prototype's density.
 }
 function renderMobileNav() {
   const nav=$('mobileNav');
@@ -181,34 +204,58 @@ function renderMobileNav() {
     target.prepend(icon(glyph));
     const active=key===section||(key==='vehicles'&&['documents','dues'].includes(section))||
       (key==='journal'&&isRegister());
-    if(active)target.setAttribute('aria-current','page');
+    if(active){target.classList.add('active');target.setAttribute('aria-current','page')}
     nav.append(target);
   }
 }
 function renderTabs(parent) {
-  const strip=node('div',null,'worktabs');
-  strip.setAttribute('aria-label','Viste aperte');
-  for(const key of tabs){
-    const group=node('div',null,'worktab');
-    const activate=button(sections[key],()=>go(key));
-    if(key===section)activate.setAttribute('aria-current','page');
-    group.append(activate);
-    if(key!=='summary'){
+  const strip=node('nav',null,'dtabs');
+  strip.setAttribute('aria-label','Sezioni e viste aperte');
+  for(const key of [...fixedTabs,...tabs]){
+    const activate=button(key==='summary'?'Anagrafica':sections[key],()=>go(key));
+    if(key===section){
+      activate.classList.add('active');
+      activate.setAttribute('aria-current','page');
+    }
+    strip.append(activate);
+    if(!fixedTabs.includes(key)){
       const close=linkButton('×',()=>{
         const index=tabs.indexOf(key);
         tabs=tabs.filter(tab=>tab!==key);
         if(section===key)go(tabs[index-1]??'summary');else render();
       },'close-tab');
       close.setAttribute('aria-label','Chiudi '+sections[key]);
-      group.append(close);
+      strip.append(close);
     }
-    strip.append(group);
   }
   parent.append(strip);
 }
+function inputLabel(label,value) {
+  const wrap=node('label',label,'field'), input=node('input');
+  input.readOnly=true;
+  input.value=value||'—';
+  wrap.append(input);
+  return wrap;
+}
+function identityStrip(c) {
+  const panel=node('div',null,'identity');
+  const index=backup.garage.cars.indexOf(c);
+  const title=[c.make,c.model].filter(Boolean).join(' ')||c.name;
+  panel.append(inputLabel('Codice',String(index+1).padStart(4,'0')),
+    inputLabel('Marca / Modello',title),inputLabel('Targa',c.plate));
+  if(backup.garage.cars.length>1){
+    const select=vehicleSelect(c);
+    select.lastChild.id='vehicleChoice';
+    panel.append(select);
+  }
+  return panel;
+}
 function render() {
   const wide=desktop();
-  document.documentElement.dataset.layout=wide?'desktop':'mobile';
+  const mode=wide?'desktop':'mobile';
+  document.documentElement.dataset.layout=mode;
+  document.body.dataset.mode=mode;
+  $('app').className=mode;
   document.documentElement.dataset.theme=theme;
   $('desktopHeader').hidden=!wide;
   $('desktopStatus').hidden=!wide;
@@ -218,8 +265,9 @@ function render() {
   $('empty').hidden=!backup||!!c||section==='settings';
   area.hidden=!backup||(!c&&section!=='settings');
   $('mobileNav').hidden=wide||!c;
-  $('desktopTitle').textContent=sections[section];
-  $('statusVehicle').textContent=c?[c.name,c.plate].filter(Boolean).join(' · '):'';
+  $('mobileTitle').textContent=sections[section];
+  $('statusVehicle').textContent=c?'Veicolo '+(backup.garage.cars.indexOf(c)+1)+' di '+backup.garage.cars.length:'';
+  $('statusDate').textContent=new Date().toLocaleDateString('it-IT');
   $('statusRecords').textContent='';
   if(wide){
     if(!$('desktopMenu').children.length)renderMenu();
@@ -228,7 +276,11 @@ function render() {
   if(area.hidden)return;
   area.replaceChildren();
   if(wide){
-    if(!tabs.includes(section))tabs.push(section);
+    if(!fixedTabs.includes(section)&&!tabs.includes(section))tabs.push(section);
+    const title=node('h1',section==='summary'?'ANAGRAFICA VEICOLO':sections[section].toUpperCase(),'section-title');
+    title.id='screenTitle';title.tabIndex=-1;
+    area.append(title);
+    if(c)area.append(identityStrip(c));
     renderTabs(area);
   }
   const work=node('div',null,wide?'desktop-work':'mobile-work');
@@ -257,10 +309,17 @@ function render() {
     document.querySelector(selector)?.focus({preventScroll:true});
   }
 }
-function tile(label,value,context,action,category) {
-  const tile=linkButton('',action,'metric '+category);
-  tile.append(node('span',label),node('strong',value),node('small',context));
-  return tile;
+function tile(label,value,context,action,glyph,color,unit='',chart=null) {
+  const card=linkButton('',action,'tile'), caption=node('div',label,'tile-label '+color);
+  caption.prepend(icon(glyph));
+  const line=node('div',null,'metricrow'), details=node('div');
+  const metric=node(color==='red'?'strong':'div',value,color==='red'?'':'metric');
+  if(unit)metric.append(' ',node('em',unit));
+  details.append(metric,node('span',context,'muted'));
+  line.append(details);
+  if(chart)line.append(chart);
+  card.append(caption,line);
+  return card;
 }
 function nextDue(c) {
   const km=vehicleKm(c);
@@ -268,54 +327,119 @@ function nextDue(c) {
     Number(isOverdue(b,km))-Number(isOverdue(a,km)) ||
     (a.date??Infinity)-(b.date??Infinity) || (a.km??Infinity)-(b.km??Infinity))[0];
 }
+function dueCaption(item,km) {
+  if(!item)return 'Nessuna aperta';
+  if(isOverdue(item,km))return 'Scaduta';
+  if(item.date==null)return fmt(item.km-km)+' km rimanenti';
+  const date=instant(item.date);
+  date.setHours(0,0,0,0);
+  const days=Math.round((date-todayStart())/86400000);
+  return days===0?'Oggi':'Tra '+days+(days===1?' giorno':' giorni');
+}
+function consumptionBars(points) {
+  const chart=icon('chart');
+  chart.replaceChildren();
+  chart.setAttribute('viewBox','0 0 100 48');
+  if(!points.length){chart.hidden=true;return chart}
+  const maximum=Math.max(...points), step=99/points.length;
+  points.forEach((value,i)=>{
+    const height=44*value/maximum;
+    const rect=document.createElementNS(chart.namespaceURI,'rect');
+    for(const [name,attribute] of Object.entries({
+      x:i*step,y:48-height,width:Math.min(6,step-1),height,rx:2,fill:'#e78b24',opacity:.45+i*.05,
+    }))rect.setAttribute(name,attribute);
+    chart.append(rect);
+  });
+  return chart;
+}
+function consumptionSummary(c) {
+  const cutoff=todayStart();
+  cutoff.setDate(cutoff.getDate()-29);
+  const intervals=fuelIntervals(c.events).filter(interval=>
+    interval.end.date>=seconds(cutoff)&&interval.end.date<=seconds(new Date()));
+  const latest=intervals.at(-1), compatible=intervals.filter(x=>x.end.fuel===latest?.end.fuel);
+  const distance=compatible.reduce((total,x)=>total+x.distance,0);
+  const quantity=compatible.reduce((total,x)=>total+x.quantity,0);
+  if(!distance)return {value:'—', unit:'', points:[]};
+  const fuel=latest.end.fuel, liquid=fuelUnit(fuel)==='L';
+  return {
+    value:decimal(liquid?distance/quantity:100*quantity/distance,1),
+    unit:liquid?'km/l':fuelUnit(fuel)+'/100 km',
+    points:compatible.slice(-11).map(x=>liquid?x.distance/x.quantity:x.consumption),
+  };
+}
+function desktopGroup(name,fields) {
+  const group=node('fieldset',null,'group');
+  group.append(node('legend',name));
+  for(const [label,value] of fields)group.append(inputLabel(label,value));
+  return group;
+}
+function renderDesktopSummary(screen,c,events,spent,consumption) {
+  const km=vehicleKm(c);
+  const latest=fuelIntervals(c.events).at(-1);
+  const upcoming=c.dues.filter(due=>!due.done)
+    .sort((a,b)=>(a.date??Infinity)-(b.date??Infinity)||(a.km??Infinity)-(b.km??Infinity));
+  const dueFields=upcoming.slice(0,3).map(item=>[
+    item.title,[item.date!=null?dateLabel(item.date):'',item.km!=null?fmt(item.km)+' km':''].filter(Boolean).join(' · '),
+  ]);
+  if(!dueFields.length)dueFields.push(['Scadenze aperte','Nessuna']);
+  const groups=node('div',null,'groups');
+  groups.append(
+    desktopGroup('Dati tecnici',[
+      ['Alimentazione',c.fuel],['Alimentazione secondaria',c.secondaryFuel],
+      ['Capacità serbatoio',c.tankCapacity!=null?decimal(c.tankCapacity,2):''],
+      ['Chilometri iniziali',fmt(c.initialKm)+' km'],['Chilometraggio',fmt(km)+' km'],
+    ]),
+    desktopGroup('Identificazione',[
+      ['Immatricolazione',c.year],['Nome',c.name],['Telaio',c.vin],['Marca',c.make],['Modello',c.model],
+    ]),
+    desktopGroup('Scadenze amministrative',dueFields),
+    desktopGroup('Riepilogo economico',[
+      ['Spese mese',money(spent)],['Consumo medio',[consumption.value,consumption.unit].join(' ').trim()],
+      ['Costo chilometrico',latest?euroPerKm(latest.costPerKm):''],
+    ]),
+  );
+  screen.append(groups,node('h3','ULTIMI MOVIMENTI'));
+  if(!events.length){screen.append(node('p','Nessuna registrazione.','empty-message'));return}
+  screen.append(simpleTable(['Data','Tipologia','Km','Importo'],events.slice(0,3).map(event=>[
+    dateLabel(event.date),linkButton(event.title||event.kind,()=>openEvent('journal',event),'record-link'),
+    event.km!=null?fmt(event.km):'—',eventAmount(event)||'—',
+  ])));
+}
 function renderSummary(screen,c) {
-  heading(screen,'Riepilogo',desktop()?null:c.name);
-  if(!desktop()){
-    const top=node('div',null,'mobile-actions');
-    const chooser=vehicleSelect(c);
-    chooser.lastChild.id='vehicleChoice';
-    top.append(chooser,linkButton('＋ Rifornimento',()=>activity(fuelKind),'primary'),button('Altra attività',openActivity));
-    screen.append(top);
-  }
-  const endMonth=localDay(new Date()).slice(0,7);
+  const now=new Date(), month=localDay(now).slice(0,7);
   const ordered=[...c.events].sort((a,b)=>b.date-a.date);
-  const monthExpenses=ordered.filter(event=>spendingKinds.includes(event.kind)&&localDay(instant(event.date)).startsWith(endMonth));
-  const lastFuel=ordered.find(event=>event.kind===fuelKind);
-  const intervals=fuelIntervals(c.events), latest=intervals.at(-1);
-  const intervalsForFuel=latest?intervals.filter(interval=>interval.end.fuel===latest.end.fuel):[];
-  const measured=intervalsForFuel.reduce((total,x)=>total+x.distance,0);
-  const quantity=intervalsForFuel.reduce((total,x)=>total+x.quantity,0);
-  const next=nextDue(c);
+  const monthExpenses=ordered.filter(event=>spendingKinds.includes(event.kind)&&
+    localDay(instant(event.date)).startsWith(month)&&event.date<=seconds(now));
+  const spent=sumCents(monthExpenses), consumption=consumptionSummary(c);
+  if(desktop()){renderDesktopSummary(screen,c,ordered,spent,consumption);return}
+
+  const km=vehicleKm(c);
+  const chooser=linkButton('',()=>go('vehicles'),'vehicle'), vehicle=node('span');
+  vehicle.append(node('small','Veicolo selezionato'),node('strong',c.name),node('small',fmt(km)+' km'));
+  chooser.append(vehicle,icon('down'));
+  screen.append(chooser,node('h2','In evidenza'));
+
+  const lastFuel=ordered.find(event=>event.kind===fuelKind), next=nextDue(c);
+  const latest=fuelIntervals(c.events).at(-1);
   const price=lastFuel?eventPrice(lastFuel):null;
-  const nextText=next?[next.date!=null?dateLabel(next.date):'',next.km!=null?fmt(next.km)+' km':''].filter(Boolean).join(' · '):'Nessuna aperta';
   const lastMaintenance=ordered.find(event=>event.kind===maintenanceKind);
-  const showMonthExpenses=()=>{
-    const filter=filterState('expenses');
-    const end=new Date();
-    end.setMonth(end.getMonth()+1,0);
-    Object.assign(filter,{query:'',start:endMonth+'-01',end:localDay(end),kind:'',order:'date',ascending:false});
-    go('expenses');
-  };
+  const monthLabel=now.toLocaleDateString('it-IT',{month:'long',year:'numeric'});
   const metrics={
-    odometer:['Contachilometri',fmt(vehicleKm(c))+' km','Lettura più alta registrata',()=>go('vehicles'),'reading'],
-    spending:['Spese del mese',money(sumCents(monthExpenses)),monthExpenses.length+' registrazioni',showMonthExpenses,'expense'],
-    consumption:['Consumo medio',measured?consumptionLabel(100*quantity/measured,latest.end.fuel):'—',measured?fmt(measured)+' km misurati':'Servono due pieni completi',()=>go('analysis'),'fuel'],
-    lastFuel:['Ultimo rifornimento',lastFuel?money(lastFuel.cents):'—',lastFuel?dateLabel(lastFuel.date):'Nessun rifornimento',()=>lastFuel?openEvent('fuels',lastFuel):go('fuels'),'fuel'],
-    nextDue:['Prossima scadenza',next?(isOverdue(next,vehicleKm(c))?'Scaduta':nextText):'—',next?(isOverdue(next,vehicleKm(c))?next.title+' · '+nextText:next.title):nextText,()=>go('dues'),'maintenance'],
-    unitPrice:['Prezzo carburante',price!=null?decimal(price,3)+' €/'+fuelUnit(lastFuel.fuel):'—',price!=null?dateLabel(lastFuel.date):'Prezzo non disponibile',()=>go('analysis'),'fuel'],
-    fuelCost:['Costo carburante/km',latest?euroPerKm(latest.costPerKm):'—','Ultimo intervallo tra pieni',()=>go('analysis'),'expense'],
-    maintenance:['Ultima manutenzione',lastMaintenance?dateLabel(lastMaintenance.date):'—',lastMaintenance?.title||'Manutenzioni registrate',()=>go('maintenance'),'maintenance'],
+    odometer:['Contachilometri',fmt(km),'Lettura più alta registrata',()=>go('vehicles'),'car','orange','km'],
+    spending:['Spese del mese',money(spent),monthLabel[0].toUpperCase()+monthLabel.slice(1),()=>go('analysis'),'wallet','green'],
+    consumption:['Consumo medio',consumption.value,'Ultimi 30 giorni',()=>go('analysis'),'fuel','orange',consumption.unit,consumptionBars(consumption.points)],
+    lastFuel:['Ultimo rifornimento',lastFuel?money(lastFuel.cents):'—',lastFuel?dateLabel(lastFuel.date):'Nessun rifornimento',()=>lastFuel?openEvent('fuels',lastFuel):go('fuels'),'fuel','orange'],
+    nextDue:['Prossime scadenze',next?.title||'—',dueCaption(next,km),()=>go('dues'),'calendar','red'],
+    unitPrice:['Prezzo carburante',price!=null?decimal(price,3)+' €/'+fuelUnit(lastFuel.fuel):'—',price!=null?dateLabel(lastFuel.date):'Prezzo non disponibile',()=>go('analysis'),'fuel','orange'],
+    fuelCost:['Costo carburante/km',latest?euroPerKm(latest.costPerKm):'—','Ultimo intervallo tra pieni',()=>go('analysis'),'wallet','green'],
+    maintenance:['Ultima manutenzione',lastMaintenance?dateLabel(lastMaintenance.date):'—',lastMaintenance?.title||'Manutenzioni registrate',()=>go('maintenance'),'wrench','red'],
   };
-  const grid=node('div',null,'summary-grid');
-  for(const key of new Set(summaryOrder.filter(key=>Object.hasOwn(metrics,key))))grid.append(tile(...metrics[key]));
-  if(!grid.children.length)grid.append(node('p','Scegli gli indicatori da mostrare nelle impostazioni.'));
-  screen.append(grid);
-  const recent=node('section',null,'recent');
-  recent.append(node('h2','Attività recenti'));
-  for(const event of ordered.slice(0,4))recent.append(eventRow(event,()=>openEvent('journal',event)));
-  if(!ordered.length)recent.append(node('p','Nessuna registrazione.'));
-  recent.append(linkButton('Apri diario',()=>go('journal'),'text-action'));
-  screen.append(recent);
+  for(const key of summaryOrder)screen.append(tile(...metrics[key]));
+  if(!summaryOrder.length)screen.append(node('p','Scegli gli indicatori da mostrare nelle impostazioni.'));
+  const quick=node('div',null,'quick');
+  quick.append(button('+ Rifornimento',()=>activity(fuelKind)),button('+ Spesa',()=>activity(expenseKind)),button('+ Evento',openActivity));
+  screen.append(node('h2','Registrazione rapida'),quick);
 }
 function isRegister() { return section==='journal'||Object.hasOwn(sectionKinds,section); }
 function openEvent(target,event) {
@@ -352,7 +476,7 @@ function eventAmount(event) {
   return (spendingKinds.includes(event.kind)||event.kind===incomeKind)?money(event.cents):'';
 }
 function eventRow(event,action) {
-  const item=linkButton('',action,'event-row '+categoryClass(event.kind));
+  const item=linkButton('',action,'event-row record '+categoryClass(event.kind));
   const text=node('span');
   text.append(node('strong',event.title||event.kind),node('small',[event.kind,event.station||event.destination].filter(Boolean).join(' · ')));
   const value=node('span',null,'row-numbers');
@@ -415,7 +539,7 @@ function renderRegister(screen,c,wide) {
     $('statusRecords').textContent=events.length+' registrazioni';
     const visible=events.slice(0,state.limit);
     if(wide&&visible.length){
-      const scroll=node('div',null,'table-scroll');
+      const scroll=node('div',null,'table-scroll tablewrap');
       const table=node('table',null,'register-table'), header=node('thead'), tr=node('tr'), body=node('tbody');
       const columns=registerColumns.filter(([name])=>key==='fuels'||!['quantity','unit'].includes(name));
       for(const [name,title] of columns){
@@ -555,6 +679,7 @@ function renderVehicle(screen,c,wide) {
     actions.append(chooser,button('Aggiungi veicolo',()=>addCar()),button('Modifica anagrafica',()=>addCar(c)));
   }
   actions.append(button('Scadenze',()=>go('dues')),button('Documenti',()=>go('documents')),button('Aggiorna chilometri',()=>activity(readingKind)));
+  if(wide)actions.prepend(button('Modifica anagrafica',()=>addCar(c)));
   screen.append(actions,vehicleIdentity(c));
 }
 function isOverdue(item,km) {
@@ -579,7 +704,7 @@ function renderDues(screen,c,wide) {
   if(!records.length)screen.append(node('p','Nessuna scadenza registrata.'));
 }
 function simpleTable(headers,rows) {
-  const wrapper=node('div',null,'table-scroll');
+  const wrapper=node('div',null,'table-scroll tablewrap');
   const table=node('table',null,'register-table');
   const head=node('thead'), line=node('tr'), body=node('tbody');
   for(const header of headers){const cell=node('th',header);cell.scope='col';line.append(cell)}
@@ -709,11 +834,12 @@ function renderAnalysis(screen,c) {
 }
 const summaryLabels={
   odometer:'Contachilometri', spending:'Spese del mese', consumption:'Consumo medio',
-  lastFuel:'Ultimo rifornimento', nextDue:'Prossima scadenza', unitPrice:'Prezzo carburante',
+  lastFuel:'Ultimo rifornimento', nextDue:'Prossime scadenze', unitPrice:'Prezzo carburante',
   fuelCost:'Costo carburante/km', maintenance:'Ultima manutenzione',
 };
 function renderSettings(screen) {
   heading(screen,'Impostazioni');
+  if(!car())screen.append(linkButton('‹ Garage',()=>go('summary'),'back'));
   const display=node('section',null,'settings-group');
   display.append(node('h2','Aspetto'),selectControl('Interfaccia',[
     ['auto','Automatica'],['mobile','Mobile'],['desktop','Desktop'],
@@ -796,7 +922,7 @@ document.addEventListener('keydown',event=>{
     else if(detailId){pendingFocus='[data-record="'+detailId+'"]';detailId=null;render()}
   }
   if(event.altKey&&event.shiftKey&&!event.ctrlKey&&!event.metaKey){
-    if(event.code==='KeyN'){event.preventDefault();$('desktopTools').querySelector('.primary')?.click()}
+    if(event.code==='KeyN'){event.preventDefault();$('desktopTools').querySelector('[data-shortcut=new]')?.click()}
     if(event.code==='KeyF'&&isRegister()){event.preventDefault();$('registerSearch').focus()}
   }
   if(['arrowup','arrowdown'].includes(key)&&event.target.matches('.record-link')){
@@ -808,6 +934,8 @@ document.addEventListener('keydown',event=>{
 document.addEventListener('click',event=>{
   if(!event.target.closest('#desktopMenu'))for(const menu of $('desktopMenu').querySelectorAll('details[open]'))menu.open=false;
 });
+$('desktopIcon').append(icon('car'));
+$('mobileSettings').append(icon('user'));
 $('mobileSettings').onclick=()=>go('settings');
 $('firstCar').onclick=()=>addCar();
 media.addEventListener('change',()=>{if(layout==='auto')render()});

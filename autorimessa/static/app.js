@@ -48,8 +48,13 @@ async function loadGarage(){
     if(!car())selected=backup.garage.cars.find(c=>c.id===backup.garage.selected)?.id ?? backup.garage.cars[0]?.id;
     if(changed)render();
     $('connection').textContent='Garage connesso';
+    $('connection').dataset.connected='true';
     syncStatus(data);
-  }catch(e){$('connection').textContent='Connessione non disponibile';status(e.message+' Controlla la connessione.')}
+  }catch(e){
+    $('connection').textContent='Connessione non disponibile';
+    $('connection').dataset.connected='false';
+    status(e.message+' Controlla la connessione.');
+  }
 }
 function syncStatus(data, fallback=''){
   status(data.pending ? 'Garage salvato. Invii a rendiCo in attesa: '+data.pending+'. '+(data.syncError||setupError) : fallback);
