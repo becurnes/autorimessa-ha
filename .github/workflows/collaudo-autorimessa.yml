@@ -1,0 +1,95 @@
+name: Collaudo Autorimessa 2.0
+on:
+  push:
+    branches: [collaudo-autorimessa-2.0]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compila il componente aggiuntivo
+        run: docker build autorimessa
+      - name: Prepara Chromium e WebKit
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium webkit
+      - name: Verifica le viste dietro un prefisso Ingress
+        run: |
+          cat > /tmp/autorimessa_browser.py <<'PY'
+          import io
+          import json
+          from pathlib import Path
+          import re
+          import sys
+          import tempfile
+          import threading
+          from wsgiref.simple_server import make_server
+
+          from playwright.sync_api import sync_playwright, expect
+          sys.path.insert(0,str(Path.cwd() / 'autorimessa'))
+          import server
+
+          sample = json.loads("{\"version\":1,\"garage\":{\"preferences\":{\"stations\":[],\"places\":[],\"payments\":[],\"services\":[],\"expenses\":[],\"incomes\":[],\"reasons\":[],\"inspections\":[],\"fuels\":[]},\"cars\":[{\"id\":\"a413b5fa-2c0e-41c5-8df1-03a828043f38\",\"name\":\"Fiat Panda\",\"make\":\"Fiat\",\"model\":\"Panda 1.2\",\"plate\":\"DEMO 123\",\"year\":\"2020\",\"vin\":\"\",\"fuel\":\"Benzina\",\"initialKm\":47200,\"budget\":0,\"events\":[{\"id\":\"176e085e-bd88-40c9-aab1-b830df910d04\",\"kind\":\"Rifornimento\",\"title\":\"Pieno del mattino\",\"date\":818260874.008254,\"km\":48725,\"cents\":5280,\"fuel\":\"Benzina\",\"full\":true,\"station\":\"Distributore Parco\",\"notes\":\"\",\"destination\":\"\",\"items\":[],\"checks\":[],\"payment\":\"Carta\",\"quantity\":30,\"unitPrice\":1.76},{\"id\":\"3950e65e-0f28-46e7-8333-8d2821e12f4c\",\"kind\":\"Lettura\",\"title\":\"Lettura contachilometri\",\"date\":818088074.008502,\"km\":48670,\"cents\":0,\"fuel\":\"Benzina\",\"full\":false,\"station\":\"\",\"notes\":\"\",\"destination\":\"\",\"items\":[],\"checks\":[],\"payment\":\"Carta\"},{\"id\":\"bca599e3-67b3-402c-b038-2280ff26529b\",\"kind\":\"Spesa\",\"title\":\"Parcheggio centro\",\"date\":817915274.00868,\"km\":48615,\"cents\":650,\"fuel\":\"Benzina\",\"full\":false,\"station\":\"\",\"notes\":\"\",\"destination\":\"\",\"items\":[],\"checks\":[],\"payment\":\"Carta\"},{\"id\":\"53e05161-09ef-445f-bf0e-a4e9e218de77\",\"kind\":\"Manutenzione\",\"title\":\"Controllo pneumatici\",\"date\":817569674.008851,\"km\":48580,\"cents\":2400,\"fuel\":\"Benzina\",\"full\":false,\"station\":\"\",\"notes\":\"\",\"destination\":\"\",\"items\":[],\"checks\":[],\"payment\":\"Carta\"},{\"id\":\"385e6a6e-ed35-48e9-87a9-73de038caa26\",\"kind\":\"Rifornimento\",\"title\":\"Rifornimento serale\",\"date\":817224074.009028,\"km\":48310,\"cents\":4160,\"fuel\":\"Benzina\",\"full\":true,\"station\":\"Distributore Parco\",\"notes\":\"\",\"destination\":\"\",\"items\":[],\"checks\":[],\"payment\":\"Carta\",\"quantity\":24},{\"id\":\"0cd95d88-382a-463e-b8a0-9c25a69e0377\",\"kind\":\"Rifornimento\",\"title\":\"Rifornimento del sabato\",\"date\":816014474.009197,\"km\":47920,\"cents\":4500,\"fuel\":\"Benzina\",\"full\":true,\"station\":\"Stazione Nord\",\"notes\":\"\",\"destination\":\"\",\"items\":[],\"checks\":[],\"payment\":\"Carta\",\"quantity\":25}],\"dues\":[{\"id\":\"44e1d0a0-fc4a-48eb-af85-116d980d8af5\",\"title\":\"Revisione periodica\",\"date\":820075274.009349,\"done\":false}],\"notes\":\"Veicolo dimostrativo. Uso quotidiano e tragitti in città.\",\"documents\":[{\"name\":\"Promemoria.pdf\",\"data\":\"JVBERi0xLjQKJSVFT0Y=\"}]}],\"selected\":\"a413b5fa-2c0e-41c5-8df1-03a828043f38\"}}")
+          prefix = '/api/hassio_ingress/demo/'
+          def ingress(env, start):
+              if env['PATH_INFO'] == '/':
+                  body = f'<iframe src="{prefix}" title="Autorimessa" style="border:0;width:100vw;height:100vh"></iframe>'.encode()
+                  start('200 OK',[('Content-Type','text/html')])
+                  return [body]
+              if not env['PATH_INFO'].startswith(prefix):
+                  start('404 Not Found',[])
+                  return [b'']
+              env['PATH_INFO'] = env['PATH_INFO'][len(prefix)-1:]
+              env['HTTP_X_INGRESS_PATH'] = prefix[:-1]
+              env['REMOTE_ADDR'] = '172.30.32.2'
+              env['HTTP_X_REMOTE_USER_ID'] = 'test'
+              return server.application(env,start)
+
+          with tempfile.TemporaryDirectory() as root:
+              server.DB = Path(root) / 'garage.sqlite'
+              payload = json.dumps(dict(revision=0,backup=sample)).encode()
+              env = dict(PATH_INFO=prefix+'api/garage', REQUEST_METHOD='PUT',
+                         CONTENT_TYPE='application/json', CONTENT_LENGTH=str(len(payload)),
+                         HTTP_X_AUTORIMESSA='1', **{'wsgi.input':io.BytesIO(payload)})
+              status = []
+              ingress(env,lambda value,headers: status.append(value))
+              assert status == ['200 OK'], status
+              with make_server('127.0.0.1',0,ingress) as httpd:
+                  worker = threading.Thread(target=httpd.serve_forever,daemon=True)
+                  worker.start()
+                  url = f'http://127.0.0.1:{httpd.server_port}/'
+                  with sync_playwright() as pw:
+                      for engine, profile in [(pw.chromium, None), (pw.webkit, 'iPhone 13')]:
+                          browser = engine.launch()
+                          context = browser.new_context(**(pw.devices[profile] if profile else {'viewport':{'width':1366,'height':900}}))
+                          page = context.new_page()
+                          faults=[]
+                          page.on('pageerror',lambda error: faults.append(str(error)))
+                          page.goto(url)
+                          app = page.frame_locator('iframe')
+                          expect(app.get_by_role('heading',name='Riepilogo')).to_be_visible()
+                          if profile:
+                              expect(app.locator('html')).to_have_attribute('data-layout','mobile')
+                              app.get_by_role('button',name='＋ Rifornimento').click()
+                          else:
+                              expect(app.locator('html')).to_have_attribute('data-layout','desktop')
+                              app.get_by_role('button',name='Nuovo rifornimento',exact=True).click()
+                          form = app.locator('#modal')
+                          expect(form).to_be_visible()
+                          form.locator('[name=quantity]').fill('20')
+                          form.locator('[name=amount]').fill('34')
+                          expect(form.locator('[name=unitPrice]')).to_have_value('1.700')
+                          form.locator('[name=refund]').select_option('No')
+                          form.locator('[name=title]').fill('Rifornimento di prova')
+                          form.get_by_role('button',name='Salva').click()
+                          expect(form).not_to_be_visible()
+                          expect(app.get_by_text('Rifornimento di prova',exact=True).first).to_be_visible()
+                          assert not faults, faults
+                          browser.close()
+                          print(f'PASS {engine.name}: Ingress, vista, modulo, salvataggio')
+                  httpd.shutdown()
+          PY
+          python3 /tmp/autorimessa_browser.py
