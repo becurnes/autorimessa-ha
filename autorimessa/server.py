@@ -11,7 +11,15 @@ ALLOWED_USER = ''
 DB = Path('/data/autorimessa.sqlite')
 ROOT = Path(__file__).parent / 'static'
 MAX = 16 * 1024 * 1024
-ASSETS = {'/':('index.html','text/html'),'/app.js':('app.js','application/javascript'),'/style.css':('style.css','text/css')}
+ASSETS = {
+    '/': ('index.html', 'text/html'),
+    '/app.js': ('app.js', 'application/javascript'),
+    '/workspace.js': ('workspace.js', 'application/javascript'),
+    '/style.css': ('style.css', 'text/css'),
+    '/manifest.webmanifest': ('manifest.webmanifest', 'application/manifest+json'),
+    '/icon-192.png': ('icon-192.png', 'image/png'),
+    '/icon-512.png': ('icon-512.png', 'image/png'),
+}
 
 def empty():
     return {'version':1,'garage':{'preferences':{k:[] for k in PREFS},'cars':[]}}
@@ -31,7 +39,7 @@ def application(env, start):
         content_type = mime if mime.startswith('image/') or mime=='application/octet-stream' else mime+'; charset=utf-8'
         start(status,[('Content-Type',content_type),
             ('Cache-Control','no-store'),('X-Content-Type-Options','nosniff'),('Referrer-Policy','no-referrer'),
-            ('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"),
+            ('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; manifest-src 'self'; img-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"),
             *([('Content-Length',str(len(body)))] if binary else []), *headers])
         return [body] if binary else body
     uid=env.get('HTTP_X_REMOTE_USER_ID','').strip()
