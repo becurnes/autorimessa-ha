@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.3
+
+- Collegamento facoltativo a Companion per iPhone per consultare i veicoli, le scadenze e gli ultimi rifornimenti.
+- Con la scrittura abilitata, un pieno registrato dall’iPhone passa a rendiCo tramite la coda del garage. Il controllo della revisione evita di sovrascrivere modifiche concorrenti.
+- Accesso HTTPS e scritture disattivati per impostazione predefinita. Il collegamento cifrato con rendiCo richiede la versione 1.10.1 e la configurazione di entrambi i servizi. Prima di aggiornare, crea un backup.
+
 ## 2.0.2
 
 - Moduli leggibili su iPhone con tema scuro, con campi e pulsanti coordinati.
