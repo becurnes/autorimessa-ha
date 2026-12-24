@@ -42,19 +42,24 @@ def prepare():
         os.fchown(directory,UID,UID)
     finally:
         os.close(directory)
+    import mobile_tls
+    mobile_tls.prepare(options, 'auto', UID, UID)
     os.setgroups([])
     os.setgid(UID)
     os.setuid(UID)
     return user, options.get("chiave_rendico") or ""
 
 if __name__ == '__main__':
-    allowed_user, fuel_key = prepare()
     sys.path.insert(0,'/app')
+    allowed_user, fuel_key = prepare()
     import server
     from waitress import serve
     server.fuel_sync.KEY = fuel_key
     server.ALLOWED_USER = allowed_user
     server.enable_wal()
+    import mobile_tls
+    server.fuel_sync.TLS_HOST = os.environ.get('FUEL_TLS_HOST','')
+    mobile_tls.start(server)
     serve(server.application, host='0.0.0.0', port=8099, threads=4,
           connection_limit=48, channel_timeout=20, cleanup_interval=5,
           max_request_header_size=16384, max_request_body_size=server.MAX,

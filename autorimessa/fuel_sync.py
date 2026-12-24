@@ -7,6 +7,14 @@ from datetime import date
 
 HOST = '7dcb770a-rendiconti-familiari'
 KEY = ''
+TLS_HOST = ''
+
+class SecureFuel(http.client.HTTPSConnection):
+    def connect(self):
+        # Resolve the original internal service and validate the configured certificate name.
+        http.client.HTTPConnection.connect(self)
+        self.sock=self._context.wrap_socket(self.sock,server_hostname=TLS_HOST)
+
 
 def initialize(db):
     db.execute("""CREATE TABLE IF NOT EXISTS fuel_queue(
@@ -49,11 +57,11 @@ def pending(db,owner):
 
 def flush(db,owner):
     for event,rev,payload in db.execute('SELECT event,revision,payload FROM fuel_queue WHERE owner=? ORDER BY revision',(owner,)).fetchall():
-        conn=http.client.HTTPConnection(HOST,8101,timeout=3)
+        conn=SecureFuel(HOST,8453,timeout=3) if TLS_HOST else http.client.HTTPConnection(HOST,8101,timeout=3)
         body=payload.encode()
         try:
             signature=hmac.new(KEY.encode(),body,hashlib.sha256).hexdigest()
-            conn.request('POST','/fuel',body,{'X-Fuel-Signature':signature,'Content-Type':'application/json'})
+            conn.request('POST','/fuel',body,{'Host':TLS_HOST or HOST,'X-Fuel-Signature':signature,'Content-Type':'application/json'})
             response=conn.getresponse()
             result=json.loads(response.read(4096))
             if response.status!=200 or result.get('ok') is not True:
