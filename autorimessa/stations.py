@@ -105,7 +105,9 @@ def search(data):
     if query is not None:
         if type(query) is not str or not 2 <= len(query.strip()) <= 100:
             raise ValueError('Inserisci almeno due caratteri del comune o del distributore.')
-        terms = query.casefold().split()
+        terms = query.casefold().replace(',', ' ').split()
+        if not terms:
+            raise ValueError('Inserisci il comune o la via.')
     else:
         lat, lon = data['lat'], data['lon']
         if type(lat) not in (int,float) or type(lon) not in (int,float) or not (-90 <= lat <= 90 and -180 <= lon <= 180):
@@ -113,7 +115,7 @@ def search(data):
         accuracy = data.get('accuracy', 100)
         if type(accuracy) not in (int,float) or not 0 <= accuracy <= 10000:
             raise ValueError('Posizione troppo imprecisa. Cerca per comune o distributore.')
-        radius = min(3000, max(500, accuracy * 2))
+        radius = 5000
         point = (lat,lon)
     if point is None:
         matches = [display for display, _, label in registry() if all(term in label for term in terms)]
@@ -124,7 +126,7 @@ def search(data):
         if station is None:
             continue
         slat, slon = station
-        if abs(slat-lat) > 0.03 or abs(slon-lon) > 0.05:
+        if abs(slat-lat) > 0.046 or abs(slon-lon) > 0.07:
             continue
         a = sin(radians(slat-lat)/2)**2 + cos(lat_rad)*cos(radians(slat))*sin(radians(slon-lon)/2)**2
         distance = 12742000 * asin(sqrt(min(1,a)))
