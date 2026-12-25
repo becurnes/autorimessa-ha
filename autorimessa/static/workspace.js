@@ -737,7 +737,7 @@ function renderDues(screen,c,wide) {
   const km=vehicleKm(c);
   const list=[...c.dues].sort((a,b)=>Number(a.done)-Number(b.done)||Number(isOverdue(b,km))-Number(isOverdue(a,km))||(a.date??Infinity)-(b.date??Infinity));
   const records=list.map(item=>{
-    const state=item.done?'Completata':isOverdue(item,km)?'Scaduta':'Aperta';
+    const state=item.done?'Completata':[dueCaption(item,km),item.repeatMonths?'ogni '+item.repeatMonths+' mesi':'',item.repeatKm?'ogni '+fmt(item.repeatKm)+' km':''].filter(Boolean).join(' · ');
     const date=item.date!=null?dateLabel(item.date):'';
     const distance=item.km!=null?fmt(item.km)+' km':'';
     return {item, state, date, distance};

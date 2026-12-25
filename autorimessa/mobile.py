@@ -81,6 +81,39 @@ def garage_data(app,db,owner):
 def mileage(car):
     return max([car["initialKm"]]+[e["km"] for e in car["events"] if e.get("km") is not None])
 
+def details(c):
+    events = sorted(c["events"],key=lambda e:e["date"])
+    total = {}
+    cycles = []
+    baseline = {}
+    epoch = datetime(2001,1,1)
+    for e in events:
+        if e["kind"] in ("Rifornimento","Spesa","Manutenzione"):
+            month = (epoch+timedelta(seconds=e["date"],hours=1)).strftime("%Y-%m")
+            total[month] = total.get(month,0)+e["cents"]
+        if e["kind"] != "Rifornimento":
+            continue
+        fuel,km,q = e["fuel"],e.get("km"),e.get("quantity")
+        if km is None or not q or q<=0:
+            baseline.pop(fuel,None)
+            continue
+        prev=baseline.get(fuel)
+        if prev and km<prev["last"]:
+            baseline.pop(fuel)
+            prev=None
+        if prev:
+            prev["quantity"]+=q
+            prev["cents"]+=e["cents"]
+            prev["last"]=km
+            if e["full"] and km>prev["start"]:
+                cycles.append(dict(fuel=fuel,km=km-prev["start"],date=e["date"],
+                                   quantity=prev["quantity"],cents=prev["cents"]))
+        if e["full"]:
+            baseline[fuel]=dict(start=km,last=km,quantity=0,cents=0)
+    return dict(model=c["make"]+" "+c["model"],year=c["year"],months=total,
+                cycles=cycles[-60:],baseline=baseline)
+
+
 def garage(app,owner):
     with garage_db(app) as db:
         db.execute("BEGIN")
@@ -89,15 +122,15 @@ def garage(app,owner):
         for c in backup["garage"]["cars"]:
             events=sorted((e for e in c["events"] if e["kind"]=="Rifornimento"),
                           key=lambda e:e["date"], reverse=True)[:10]
-            cars.append(dict(id=c["id"],name=c["name"],km=mileage(c),
+            cars.append(dict(**details(c),id=c["id"],name=c["name"],km=mileage(c),
                 fuels=list(dict.fromkeys(f for f in (c["fuel"],c.get("secondaryFuel")) if f)),
-                dues=[{k:d.get(k) for k in ("id","title","date","km")} for d in c["dues"] if not d["done"]],
-                fills=[{k:e.get(k) for k in ("id","date","km","quantity","fuel","station","cents")} for e in events]))
-        return dict(revision=rev,cars=cars,pending=app.fuel_sync.pending(db,owner),
+                dues=[{k:d.get(k) for k in ("id","title","date","km","repeatMonths","repeatKm")} for d in c["dues"] if not d["done"]],
+                fills=[{k:e.get(k) for k in ("id","date","km","quantity","fuel","station","cents","payment","stationAddress","unitPrice","full")} for e in events]))
+        return dict(features=3,payments=backup["garage"]["preferences"]["payments"],revision=rev,cars=cars,pending=app.fuel_sync.pending(db,owner),
                     integrated=len(app.fuel_sync.KEY)>=32)
 
 def add_fill(app,db,owner,user,key,b):
-    check(set(b)=={"car","revision","day","seconds","km","milli","cents","fuel","station","full","paid"})
+    check(set(b)-{"payment","price","stationAddress","photo"}=={"car","revision","day","seconds","km","milli","cents","fuel","station","full","paid"})
     rev,backup=garage_data(app,db,owner)
     if integer(b["revision"],0,2**53-1)!=rev:
         raise Problem("409 Conflict","Il garage è cambiato. Controlla la lettura e conferma.")
@@ -116,7 +149,20 @@ def add_fill(app,db,owner,user,key,b):
     car["events"].append(dict(id=key,kind="Rifornimento",date=seconds,title="Rifornimento",
         cents=cents,km=km,quantity=quantity,unitPrice=round(cents/100/quantity,4),
         fuel=b["fuel"],station=label(b["station"],80,False),full=b["full"],
-        payment="",notes="",destination="",items=[],checks=[],rendico=dict(paid=b["paid"],day=b["day"])))
+        payment=label(b.get("payment",""),80,False),stationAddress=label(b.get("stationAddress",""),300,False),notes="",destination="",items=[],checks=[],rendico=dict(paid=b["paid"],day=b["day"])))
+    event=car["events"][-1]
+    if "price" in b:
+        price=integer(b["price"],1,9999999)/10000
+        check(abs(price*quantity-cents/100)<=0.011+quantity*0.00005+price*0.0005,"Importi incoerenti.")
+        event["unitPrice"]=price
+    if "photo" in b:
+        import base64
+        raw=base64.b64decode(b["photo"],validate=True)
+        check(0<len(raw)<=1000000 and app.receipts.image_type(raw)=="image/jpeg" and raw.endswith(b"\xff\xd9"))
+        app.receipts.initialize(db)
+        photo=app.receipts.store(db,owner,raw)
+        db.execute("UPDATE receipts SET attached=1 WHERE owner=? AND id=?",(owner,photo))
+        event["receipt"]=dict(name="Scontrino.jpg",photo=photo)
     app.validate(backup)
     payload=json.dumps(backup,ensure_ascii=False,allow_nan=False,separators=(",",":"))
     check(len(payload.encode())<app.MAX-2048,"Il garage è troppo grande. Controllalo sul Mac.")
@@ -124,7 +170,56 @@ def add_fill(app,db,owner,user,key,b):
     db.execute("UPDATE garages SET rev=?,payload=? WHERE owner=?",(rev+1,payload,owner))
     return key
 
-def commit(app,config,data):
+def save_due(app,db,owner,key,b):
+    from calendar import monthrange
+    from uuid import uuid4
+    check(set(b)<={"car","revision","id","title","date","km","done","repeatKm","repeatMonths"})
+    rev,backup=garage_data(app,db,owner)
+    if integer(b["revision"],0,2**53-1)!=rev:
+        raise Problem("409 Conflict","Garage modificato. Controlla la scadenza prima di riprovare.")
+    car=next((c for c in backup["garage"]["cars"] if c["id"]==b["car"]),None)
+    check(car and type(b["done"]) is bool)
+    rows=car["dues"]
+    d=dict(id=b.get("id",key),title=label(b["title"],100),done=b["done"])
+    if "date" in b:
+        d["date"]=integer(b["date"],-978307200,4102444800)
+    if "km" in b:
+        d["km"]=integer(b["km"],1,9999999)
+    check("date" in d or "km" in d)
+    if "repeatMonths" in b:
+        check("date" in d)
+        d["repeatMonths"]=integer(b["repeatMonths"],1,600)
+    if "repeatKm" in b:
+        check("km" in d)
+        d["repeatKm"]=integer(b["repeatKm"],1,9999999)
+    if "id" in b:
+        old=next((x for x in rows if x["id"]==d["id"]),None)
+        check(old and not old["done"])
+        rows[rows.index(old)]=d
+    else:
+        check(not d["done"])
+        rows.append(d)
+    if d["done"] and ("repeatMonths" in d or "repeatKm" in d):
+        nxt=dict(d,id=str(uuid4()),done=False)
+        if "repeatMonths" in d:
+            base=datetime(2001,1,1)
+            t=base+timedelta(seconds=d["date"])
+            y,m=divmod(t.year*12+t.month-1+d["repeatMonths"],12)
+            nxt["date"]=int((t.replace(year=y,month=m+1,day=min(t.day,monthrange(y,m+1)[1]))-base).total_seconds())
+        else:
+            nxt.pop("date",None)
+        if "repeatKm" in d:
+            nxt["km"]=integer(d["km"]+d["repeatKm"],1,9999999)
+        else:
+            nxt.pop("km",None)
+        rows.append(nxt)
+    app.validate(backup)
+    payload=json.dumps(backup,ensure_ascii=False,allow_nan=False,separators=(",",":"))
+    check(len(payload.encode())<app.MAX-2048)
+    db.execute("UPDATE garages SET rev=?,payload=? WHERE owner=?",(rev+1,payload,owner))
+    return d["id"]
+
+def commit(app,config,data,due=False):
     auto=config["module"]=="auto"
     owner=config["owner"]
     check(set(data)=={"id","scope","body"} and isinstance(data["body"],dict))
@@ -132,7 +227,7 @@ def commit(app,config,data):
         raise Problem("403 Forbidden","Associazione non valida.")
     key=label(data["id"],36).lower()
     check(str(UUID(key))==key and UUID(key).version==4)
-    digest=hashlib.sha256(json.dumps(data["body"],sort_keys=True,allow_nan=False).encode()).hexdigest()
+    digest=hashlib.sha256((b"due:" if due else b"")+json.dumps(data["body"],sort_keys=True,allow_nan=False).encode()).hexdigest()
     with (garage_db(app) if auto else app.database()) as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("""CREATE TABLE IF NOT EXISTS companion_receipts(
@@ -142,7 +237,7 @@ def commit(app,config,data):
             if row[0]!=digest:
                 raise Problem("422 Unprocessable Entity","Operazione già ricevuta con dati diversi.")
             return dict(id=data["id"],record=row[1])
-        result=(add_fill(app,db,owner,config["user"],key,data["body"]) if auto
+        result=(save_due(app,db,owner,key,data["body"]) if due else add_fill(app,db,owner,config["user"],key,data["body"]) if auto
                 else add_expense(app,db,data["body"]))
         db.execute("INSERT INTO companion_receipts VALUES(?,?,?,?)",(owner,key,digest,result))
     return dict(id=data["id"],record=result)
@@ -175,14 +270,20 @@ def endpoint(app,config):
             with garage_db(app) as db:
                 app.fuel_sync.flush(db,config["owner"])
                 return dict(pending=app.fuel_sync.pending(db,config["owner"]))
-        if method=="POST" and path==("/v1/fill" if auto else "/v1/expense"):
+        if method=="POST" and auto and path=="/v1/stations":
+            size=int(env.get("CONTENT_LENGTH") or "0")
+            check(0<size<=512 and env.get("CONTENT_TYPE")=="application/json")
+            query=json.loads(env["wsgi.input"].read(size))
+            check(isinstance(query,dict) and set(query) in ({"lat","lon","accuracy"},{"query"}))
+            return dict(stations=app.stations.search(query))
+        if method=="POST" and path in (("/v1/fill","/v1/due") if auto else ("/v1/expense",)):
             if not config["write"]:
                 raise Problem("403 Forbidden","Consultazione soltanto.")
             check(env.get("CONTENT_TYPE")=="application/json")
             size=int(env.get("CONTENT_LENGTH") or "0")
-            check(0<size<=8192)
-            result=commit(app,config,json.loads(env["wsgi.input"].read(size)))
-            if auto:
+            check(0<size<=(2097152 if path=="/v1/fill" else 8192))
+            result=commit(app,config,json.loads(env["wsgi.input"].read(size)),path=="/v1/due")
+            if path=="/v1/fill":
                 # The event and receipt are already durable, even if delivery fails.
                 with garage_db(app) as db:
                     app.fuel_sync.flush(db,config["owner"])

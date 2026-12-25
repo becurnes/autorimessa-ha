@@ -174,7 +174,7 @@ def start(app):
     runtime=config['runtime']
     try:
         server=create_server(mobile.endpoint(app,config),map={},unix_socket=runtime+'/backend.sock',
-            unix_socket_perms='600',threads=2,connection_limit=16,max_request_body_size=8192,
+            unix_socket_perms='600',threads=2,connection_limit=16,max_request_body_size=2097152,
             channel_timeout=15,expose_tracebacks=False)
         start_gateway(runtime)
         threading.Thread(target=server.run,daemon=True,name='companion').start()
