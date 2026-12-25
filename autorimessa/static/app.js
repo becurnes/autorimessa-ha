@@ -547,6 +547,12 @@ function due(prior, inspection=false){
     if(!inspection){
       d.title=f.get('title').trim();
       d.done=f.has('done');
+      for(const [key,base,limit] of [['repeatMonths','date',600],['repeatKm','km',9999999]]){
+        if(!f.get(key)){delete d[key];continue}
+        const n=Number(f.get(key));
+        if(!f.get(base)||!Number.isSafeInteger(n)||n<1||n>limit)throw Error('Controlla la ripetizione e la relativa soglia.');
+        d[key]=n;
+      }
       if(!d.title||(!date&&!f.get('km')))throw Error('Inserisci il titolo e almeno una soglia tra data e km.');
       if(f.get('km'))d.km=Number(f.get('km'));else delete d.km;
     }
@@ -554,7 +560,7 @@ function due(prior, inspection=false){
     if(!prior)record.dues.push(d);
     if(prior&&!prior.done&&d.done&&(d.repeatMonths>0||d.repeatKm>0)){
       const next={...d,id:uid(),done:false};
-      if(d.repeatMonths>0&&d.date!=null){const dt=instant(d.date);dt.setMonth(dt.getMonth()+d.repeatMonths);next.date=seconds(dt)}else delete next.date;
+      if(d.repeatMonths>0&&d.date!=null){const dt=instant(d.date);const day=dt.getDate();dt.setDate(1);dt.setMonth(dt.getMonth()+d.repeatMonths);dt.setDate(Math.min(day,new Date(dt.getFullYear(),dt.getMonth()+1,0).getDate()));next.date=seconds(dt)}else delete next.date;
       if(d.repeatKm>0&&d.km!=null)next.km=d.km+d.repeatKm;else delete next.km;
       if(next.date!=null||next.km!=null)record.dues.push(next);
     }
@@ -568,6 +574,9 @@ function due(prior, inspection=false){
   field('title','Titolo','text',prior?.title,{required:true});
   field('date','Data','date',date);
   field('km','Soglia chilometrica','number',prior?.km,{min:0,max:9999999});
+  field('repeatMonths','Ripeti ogni (mesi)','number',prior?.repeatMonths,{min:1,max:600});
+  field('repeatKm','Ripeti ogni (km)','number',prior?.repeatKm,{min:1,max:9999999});
+  $('fields').append(node('p','Lascia vuoto per non ripetere. Al completamento la prossima scadenza parte dalle soglie impostate.'));
   if(prior)field('done','Completata','checkbox',prior.done);
 }
 function row(title,detail,right,edit){
