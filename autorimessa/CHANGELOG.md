@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0
+
+- Companion 0.3 può allegare uno scontrino JPEG e registrare il pagamento, il prezzo unitario e il distributore. La posizione è usata solo per la ricerca su richiesta.
+- Scadenze per data o chilometri, con ripetizioni e completamento anche su iPhone. Nuovi campi di ricorrenza sul web.
+- Il permesso di scrittura già attivo comprende ora queste funzioni. Limite richieste di rifornimento 2 MiB. Nessuna porta aggiuntiva. Nessuna migrazione. Eseguire prima un backup.
+
 ## 2.0.4
 
 - Companion supporta HTTPS su un indirizzo IPv4 privato nella sottorete autorizzata, senza DNS. Il certificato deve includere quell’indirizzo nel campo SAN di tipo IP. L’accesso tramite nome DNS resta compatibile.
