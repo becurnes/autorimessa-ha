@@ -2,6 +2,8 @@
 import hashlib
 import hmac
 import http.client
+import ipaddress
+import ssl
 import json
 from datetime import date
 
@@ -12,8 +14,17 @@ TLS_HOST = ''
 class SecureFuel(http.client.HTTPSConnection):
     def connect(self):
         # Resolve the original internal service and validate the configured certificate name.
+        try:
+            ipaddress.ip_address(TLS_HOST)
+        except ValueError:
+            context = self._context
+        else:
+            # Trust only the individually provisioned public certificate.
+            # Missing or outdated trust material leaves the record queued.
+            context = ssl.create_default_context(cafile='/config/rendico-public.pem')
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
         http.client.HTTPConnection.connect(self)
-        self.sock=self._context.wrap_socket(self.sock,server_hostname=TLS_HOST)
+        self.sock = context.wrap_socket(self.sock, server_hostname=TLS_HOST)
 
 
 def initialize(db):
