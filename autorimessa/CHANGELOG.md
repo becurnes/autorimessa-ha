@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1
+
+- Web e Companion mostrano i sei impianti più vicini entro 5 km, ordinati per distanza. La ricerca per comune e via accetta anche la virgola.
+- Stessa anagrafica locale e stessi permessi. Nessuna modifica al database o alle porte di rete.
+
 ## 2.1.0
 
 - Companion 0.3 può allegare uno scontrino JPEG e registrare il pagamento, il prezzo unitario e il distributore. La posizione è usata solo per la ricerca su richiesta.
